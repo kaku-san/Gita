@@ -1,13 +1,18 @@
 import * as T from '../vendor/three.module.min.js';
 
+import {cueFor} from './score.js';
 const {lerp,smoothstep,clamp}=T.MathUtils;
 
 // Compose with the actor and horse team in the *same* coordinate system.
 // The caller adds the rath's current travel once, after framing.
 export function createRider(){
   const pointer=new T.Vector2(),look=new T.Vector2(),right=new T.Vector3(),axis=new T.Vector3();
+  let seated=false;
+  const device=new T.Vector2();
+  function tilt(x,y){device.set(clamp(x,-1,1),clamp(y,-1,1));}
   function hover(x,y){pointer.set(clamp(x,-1,1),clamp(y,-1,1));}
-  function frame(eye,aim,{entry,opening,progress,intro,aspect,time,dt,travel,shot,fixed,vision}){
+  function frame(eye,aim,{entry,opening,progress,intro,aspect,time,dt,travel,shot,fixed,vision,timing}){
+    seated=false;
     const portrait=1-smoothstep(aspect,.58,1.42);
     const drift=fixed?0:Math.sin(time*.32);
     const swaying=fixed?0:Math.sin(time*.57);
@@ -30,38 +35,60 @@ export function createRider(){
       eye.y+=stride*.038;
     }else if(opening!==null||vision){
       // Keep the authored Chapter XI reveal, particularly its portrait frustum.
-      if(vision&&!shot){eye.x+=.72*drift;eye.y+=.26*swaying;}
+      if(vision&&!shot){
+        // Leave enough air above the crown on a wide screen.
+        const full=smoothstep(aim.y,11,17);
+        eye.z-=full*(1-portrait)*7.5;
+        eye.x+=(.72+1.45*full)*drift;eye.y+=.49*swaying;
+        aim.y+=full*1.16;
+      }
     }else if(shot==='horses'){
       eye.set(7.8+portrait*3,2.3+portrait*1.1,13.3+3*portrait);
       aim.set(0,2.15,7.7);
     }else if(shot==='aboard'){
+      seated=true;
       eye.set(1.18+.13*portrait,4.02-.14*portrait,-2.24-.06*portrait);
       aim.set(-.23+.23*portrait,3.51,1.95);
       room=.035;
     }else if(!shot||shot==='conversation'){
-      const sanjaya=entry.speaker==='Sanjaya';
-      const arjun=entry.speaker==='Arjun';
-      const first=entry.id==='1.1.2';
-      const tableau=shot||sanjaya;
-      // Left and right remain consistent. Close dialogue alternates between a
-      // two-shot and a view past the listener, never through the horses.
-      const phase=Math.sin(entry.chapter*1.71+entry.scene*.92);
-      const push=tableau ? 0 : arjun ? .24 : .82;
-      const inset=!shot&&(entry.id==='1.1.3'||entry.id==='1.1.4'||
-        !arjun&&!sanjaya&&(entry.scene+entry.chapter)%3===0);
-      eye.set((tableau?6.85:5.35)+phase*.29+portrait*3.05-push,
-        height+.32+.22*phase,lerp(.36,-1.28,push)+phase*.41);
-      aim.set(0,height-.04,arjun ? -.48+portrait*.38 : tableau ? .12 : .56-portrait*.35);
-      if(inset){
-        eye.set(1.2+.03*portrait,3.99,-2.22);
-        aim.set(-.2*(1-portrait),3.42,1.91);
+      const {lens,cue}=cueFor(entry);
+      const p=timing?.progress||0;
+      const move=fixed?0:smoothstep(p,0,1);
+      const scan=entry.id==='1.1.4';
+      const onDeck=(lens==='seat'&&cue!=='resolve')||entry.id==='1.1.3';
+      const reaction=lens==='witness'||scan||cue==='resolve';
+      if(shot){
+        eye.set(6.9+portrait*3.15,height+.46,.26);aim.set(0,height,.05);room=.13;
+      }else if(entry.id==='1.1.2'){
+        const arrive=smoothstep(travel.progress,.65,1);
+        eye.set(9.5+portrait*4-arrive*3.5,4.8+.65*portrait,7.45-6.9*arrive);
+        aim.set(0,2.62+arrive*.92,3.45-arrive*3.53);
+        // Board on the last stride, in time to see Krishna's first word.
+        const board=smoothstep(travel.progress,.91,1);
+        eye.x=lerp(eye.x,2.84+portrait*.49,board);
+        eye.y=lerp(eye.y,3.97,board);eye.z=lerp(eye.z,-1.42,board);
+        aim.z=lerp(aim.z,.93,board);
+        room=.11;
+      }else if(reaction){
+        // Catch the listener's reaction. Keep his profile against the field
+        // rather than pointing the lens into the back of his head.
+        const slump=entry.scene===3?.42:entry.scene===1?.14:0;
+        eye.set(3.48+portrait*.48-.36*move,4.04-slump*.55+.13*drift,.71-.67*move);
+        aim.set(0,3.77-slump-(cue==='resolve'?.4:0),-1.42+.15*move);room=.13;
+      }else if(onDeck){
+        seated=true;
+        eye.set(1.13+.16*portrait+.09*move,3.99-.12*portrait,-2.22+.33*move);
+        aim.set(-.21*(1-portrait)+.086*move,3.44,1.91);
+        room=.047;
+      }else{
+        const arjun=entry.speaker==='Arjun';
+        const quiet=cue==='peace'||cue==='still'||cue==='yield';
+        const closer=quiet?.53:arjun?.31:0;
+        eye.set(5.69+portrait*3.23-closer-.59*move,height+.47+.2*drift,
+          (arjun?.75:-.93)+.67*move);
+        aim.set(0,height-.04,arjun?-.48+portrait*.38:.45-portrait*.32);
+        room=.16;
       }
-      if(first){
-        const arrive=smoothstep(travel.progress,.57,1);
-        eye.set(9.7+portrait*3.8-arrive*3,4.8+.65*portrait,7-6.25*arrive);
-        aim.set(0,2.62+arrive*.83,3.45-arrive*3.3);
-      }
-      room=inset ? .045 : .20;
     }
     if(!fixed&&room){
       eye.x+=room*drift;
@@ -71,16 +98,16 @@ export function createRider(){
     }
     const free=!fixed&&!intro&&opening===null;
     const k=1-Math.exp(-dt*5);
-    look.x=lerp(look.x,free?pointer.x:0,k);look.y=lerp(look.y,free?pointer.y:0,k);
+    look.x=lerp(look.x,free?pointer.x+device.x:0,k);look.y=lerp(look.y,free?pointer.y+device.y:0,k);
     if(free){
       axis.subVectors(aim,eye);
       const radius=Math.min(axis.length(),12);
       right.set(-axis.z,0,axis.x).normalize();
       // Lean around the subject, not a pan of a background image.
-      eye.addScaledVector(right,look.x*radius*(shot==='aboard' ? .038 : .084));
-      aim.addScaledVector(right,look.x*radius*.046);
-      eye.y-=look.y*radius*.026;aim.y-=look.y*radius*.044;
+      eye.addScaledVector(right,look.x*radius*(seated ? .062 : .097));
+      aim.addScaledVector(right,radius*(look.x*.046-device.x*.175));
+      eye.y-=look.y*radius*.026;aim.y-=(look.y*.044+device.y*.097)*radius;
     }
   }
-  return {hover,frame};
+  return {hover,tilt,frame,get seated(){return seated;}};
 }

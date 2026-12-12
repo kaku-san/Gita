@@ -38,5 +38,5 @@ export function createNarrator({createAudio=()=>new Audio(),onState=()=>{},onEnd
     setRate(value){rate=Math.max(.5,Math.min(2,Number(value)||1));if(audio)audio.defaultPlaybackRate=audio.playbackRate=rate;},
     seek(fraction){if(audio&&Number.isFinite(audio.duration)&&audio.duration>0){seekSeconds(Math.max(0,Math.min(1,Number(fraction)||0))*audio.duration);}},
     dispose(){disposed=true;epoch++;request++;for(const [event,handler] of listeners)audio?.removeEventListener(event,handler);listeners=[];audio?.pause();audio?.removeAttribute('src');audio?.load();audio=null;},
-    get status(){return status;},get available(){return !!source;}};
+    get currentTime(){return audio?.currentTime??0;},get status(){return status;},get available(){return !!source;}};
 }

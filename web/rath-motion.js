@@ -10,7 +10,7 @@ const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const FEET = [[-.32, .875], [.32, .945], [-.32, -1.17], [.32, -1.05]];
 // L hind, L fore, R hind, R fore: a lateral-sequence four-beat walk.
 const PHASE = [.50, 0, .75, .25];
-const TEAM_PHASE = [0, .065, .125, .035];
+export const TEAM_PHASE = [0, .32, .15, .51];
 const DUTY = .75;
 
 function legRest(i) {
@@ -198,7 +198,7 @@ export function createRathMotion(assembly, options = {}) {
     state.maxReachError = 0; state.feet.length = 0;
     const activity = smooth(age / .55) * smooth((duration - age) / .70);
     for (let h = 0; h < rigs.length; h++) {
-      const rig = rigs[h], bob = activity * (-.085 + .010 * Math.sin(age / cycle * TAU * 2 + h * .8));
+      const rig = rigs[h], bob = activity * (-.085 + .010 * Math.sin((age / cycle + TEAM_PHASE[h]) * TAU * 2));
       rig.horse.root.position.copy(rig.oldRootPosition); rig.horse.root.position.y += bob;
       for (let i = 0; i < 4; i++) {
         const leg = rig.legs[i], foot = footAt(age, i, h), target = leg.rest.ankle.clone();
@@ -210,8 +210,8 @@ export function createRathMotion(assembly, options = {}) {
       }
     }
     for (let i = 0; i < chariot.wheels.length; i++) chariot.wheels[i].rotation.x = initialWheelAngles[i] + travelled / chariot.wheelRadius;
-    suspension.position.copy(suspensionRest); suspension.position.y += activity * .008 * Math.sin(travelled * 7.1);
-    suspension.rotation.set(activity * .0017 * Math.sin(travelled * 4.7), 0, activity * .0022 * Math.sin(travelled * 6.3));
+    suspension.position.copy(suspensionRest); suspension.position.y += activity * .017 * Math.sin(travelled * 7.1);
+    suspension.rotation.set(activity * .004 * Math.sin(travelled * 4.7), 0, activity * .005 * Math.sin(travelled * 6.3));
     if (previousAge !== age || age < duration) refreshHarness();
     root.getWorldPosition(world);
     parkedWorld.copy(parkedPosition); if (root.parent) root.parent.localToWorld(parkedWorld);

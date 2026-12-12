@@ -1,3 +1,4 @@
+import {bindTilt} from './experience/tilt.js';
 import {createArrival,setPlaybackButton,wordmarks} from './experience/arrival.js?v=14';
 import {renderCredits} from './experience/credits.js?v=16';
 import {preloadFieldRecordings} from './experience/field-recordings.js?v=14';
@@ -5,7 +6,7 @@ import {createPreparation,createAudioCache,preparationCopy} from './experience/p
 import {chapterTimeline,locateChapterTime,locateSkip,playbackSpeeds} from './experience/podcast.js';
 import {story} from './narrative/story.js';
 import {entries,createJourney,contentFor,indexFromHash,hashFor,savedIndex} from './narrative/journey.js';
-import {createNarrator} from './narrative/audio-player.js?v=12';
+import {createNarrator} from './narrative/audio-player.js?v=18';
 import {createReadingClock} from './narrative/reading-clock.js';
 import {createCreditsClock,creditPhases} from './experience/opening-credits.js?v=12';
 import {ui,languages} from './narrative/ui.js';
@@ -21,6 +22,7 @@ const deepLink=indexFromHash(location.hash),director=createJourney({initial:deep
 const ambience=createSound(),reducedQuery=matchMedia('(prefers-reduced-motion: reduce)');
 let locale='en',localized=story,u=ui.en,x=experienceCopy.en,f=flowCopy.en,mode=saved.mode==='read'?'read':'listen';
 let lastBookmarkWrite=0;
+const tilt=bindTilt($('#tilt-look'),{locale:()=>locale,onChange:(x,y)=>world?.tilt(x,y)});
 let cinema=false,trackLocale='',tracks=null;
 function syncActing(){
   if(mode!=='listen'||opening>=0||!entered||ending.active){
@@ -34,7 +36,8 @@ function syncActing(){
     }).catch(()=>{});
   }
   const id=director.entry.id;
-  world?.setVoice(id,tracks?.[id],audioState.time,audioState.status==='playing',Number($('#speed').value)||1);
+  world?.setVoice(id,tracks?.[id],audioState.time,audioState.status==='playing',Number($('#speed').value)||1,
+    audioState.duration||audioRecord(id)?.duration,()=>narrator.currentTime);
 }
 let openingAdvanceRequested=false,openingHiddenPause=false;
 let entered=false,world=null,sceneFailed=false,opening=-1,sourceOpen=false,readingTab='shloka',selectedVerse=null,dialogueHidden=false;
@@ -290,6 +293,7 @@ function revealControls(){clearTimeout(idleTimer);document.body.classList.remove
 function scheduleHide(){clearTimeout(idleTimer);document.body.classList.remove('controls-hidden');}
 async function togglePlayback(){if(ending.active){toggleEnding();return;}if(!entered||mode!=='listen')return;if(['playing','buffering'].includes(narrator.status))narrator.pause();else await narrator.play();revealControls();}
 function localize(){
+  tilt.render();
   const views={
     en:['On the chariot','With the horses','Hide controls','Drag to turn. Pinch or scroll to move closer.'],
     hi:['रथ पर','घोड़ों के पास','नियंत्रण छिपाएँ','दृश्य घुमाने के लिए खींचें। पास आने के लिए दो उँगलियाँ फैलाएँ या स्क्रॉल करें।'],
@@ -327,7 +331,7 @@ function openMenu(section='chapters'){setMenuSection(section);narrator.pause();r
 function setMenuSection(section){for(const key of ['chapters','settings','about']){$('#menu-'+key+'-view').hidden=key!==section;$('#menu-'+key).setAttribute('aria-pressed',String(key===section));}interfaceUI.syncMenu(section);}
 function showPeople(){if($('#menu').open)$('#menu').close();buildPeople();narrator.pause();$('#people').showModal();modalState();$('#people-content [data-current=true]')?.scrollIntoView({block:'nearest'});}
 all('[data-menu]').forEach(b=>b.onclick=()=>setMenuSection(b.dataset.menu));all('[data-close]').forEach(b=>b.onclick=()=>$('#'+b.dataset.close).close());all('dialog').forEach(d=>{d.addEventListener('close',()=>{modalState();revealControls();});d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}});});
-function showIntro(){setCinema(false);cancelEnding();interfaceUI.collapse();narrator.pause();readingClock.pause();openingClock.pause();opening=-1;all('dialog').forEach(d=>{if(d.open)d.close();});entered=false;$('#intro').hidden=false;$('#experience-ui').inert=true;document.body.classList.add('at-intro');world?.setOpening(null);world?.setIntro(true);ambience.mute(true);revealControls();render();void prepareEntry();$('#enter').focus();}
+function showIntro(){tilt.stop();setCinema(false);cancelEnding();interfaceUI.collapse();narrator.pause();readingClock.pause();openingClock.pause();opening=-1;all('dialog').forEach(d=>{if(d.open)d.close();});entered=false;$('#intro').hidden=false;$('#experience-ui').inert=true;document.body.classList.add('at-intro');world?.setOpening(null);world?.setIntro(true);ambience.mute(true);revealControls();render();void prepareEntry();$('#enter').focus();}
 function entryKey(){return `${locale}:${director.entry.chapter}`;}
 function updateEntryState(){
  const ready=arrival?.isReady(entryKey())===true;
@@ -383,7 +387,7 @@ $('#source-toggle').onclick=()=>setSource(!sourceOpen);$('#source-close').onclic
 $('#verse-select').onchange=e=>{selectedVerse=Number(e.target.value);renderStudy();};for(const [id,step] of [['verse-back',-1],['verse-next',1]])$('#'+id).onclick=()=>{const select=$('#verse-select'),i=select.selectedIndex+step;if(i>=0&&i<select.options.length){selectedVerse=Number(select.options[i].value);renderStudy();}};
 $('#back').onclick=$('#audio-back').onclick=()=>choose(director.index-1);$('#next').onclick=$('#audio-next').onclick=nextPassage;$('#read-play').onclick=toggleReading;$('#reading-scroll').addEventListener('wheel',()=>{if(readingClock.playing){readingClock.pause();renderPaced();}},{passive:true});$('#reading-scroll').addEventListener('touchstart',()=>{if(readingClock.playing){readingClock.pause();renderPaced();}},{passive:true});$('#play').onclick=togglePlayback;$('#audio-seek').oninput=e=>{const t=timeline();$('#elapsed').textContent=fmtTime(Number(e.target.value)/100*(t.complete?t.duration:audioState.duration));};$('#show-controls').onclick=()=>{revealControls();$('#source-toggle').focus();};
 $('#dialogue-toggle').onclick=()=>{dialogueHidden=!dialogueHidden;if(dialogueHidden)readingClock.pause();document.body.classList.toggle('dialogue-hidden',dialogueHidden);$('#dialogue-toggle').textContent=dialogueHidden?x.showDialogue:x.hideDialogue;reserve();};
-$('#look-toggle').onclick=()=>{if(sourceOpen)return;const open=$('#camera-guide').hidden;$('#camera-guide').hidden=!open;$('#look-toggle').setAttribute('aria-expanded',String(open));revealControls();};$('#camera-reset').onclick=()=>{world?.focusPassage();$('#camera-reset').hidden=true;};all('[data-camera]').forEach(b=>b.onclick=()=>{world?.chooseCamera(b.dataset.camera);closeCameraGuide();$('#stage').focus({preventScroll:true});});all('[data-pan]').forEach(b=>b.onclick=()=>world?.panCamera(b.dataset.pan));
+$('#look-toggle').onclick=()=>{if(sourceOpen)return;const open=$('#camera-guide').hidden;$('#tilt-look').disabled=$('#motion').checked;$('#camera-guide').hidden=!open;$('#look-toggle').setAttribute('aria-expanded',String(open));revealControls();};$('#camera-reset').onclick=()=>{world?.focusPassage();$('#camera-reset').hidden=true;};all('[data-camera]').forEach(b=>b.onclick=()=>{world?.chooseCamera(b.dataset.camera);closeCameraGuide();$('#stage').focus({preventScroll:true});});all('[data-pan]').forEach(b=>b.onclick=()=>world?.panCamera(b.dataset.pan));
 for(const select of [$('#speed'),$('#podcast-speed')]){
  select.replaceChildren();for(const rate of playbackSpeeds){const option=document.createElement('option');option.value=String(rate);option.textContent=rate+'×';select.append(option);}
 }
@@ -392,7 +396,7 @@ $('#speed').value=$('#podcast-speed').value=String(restoredRate);narrator.setRat
 $('#read-pace').value=['0.8','1','1.15'].includes(String(saved.readPace))?String(saved.readPace):'1';readingClock.setRate($('#read-pace').value);$('#read-pace').onchange=e=>{readingClock.setRate(e.target.value);save();};$('#language').onchange=$('#intro-language').onchange=e=>setLanguage(e.target.value);
 // v6's "gentle" meant scene cuts. Migrate to continuous motion, preserving
 // the OS preference and any explicitly chosen v7 fixed viewpoint.
-$('#motion').checked=saved.cameraMode?saved.cameraMode==='fixed':reducedQuery.matches;$('#motion').onchange=e=>{world?.setMotion(e.target.checked);save();};reducedQuery.addEventListener('change',e=>{$('#motion').checked=e.matches;world?.setMotion(e.matches);});
+$('#motion').checked=saved.cameraMode?saved.cameraMode==='fixed':reducedQuery.matches;$('#motion').onchange=e=>{if(e.target.checked)tilt.stop();world?.setMotion(e.target.checked);save();};reducedQuery.addEventListener('change',e=>{$('#motion').checked=e.matches;world?.setMotion(e.matches);});
 $('#volume').value=Number.isFinite(saved.volume)?saved.volume:.65;ambience.setLevel?.(Number($('#volume').value));$('#volume').oninput=e=>{ambience.setLevel?.(Number(e.target.value));save();};$('#intro-sound').checked=$('#ambience').checked=saved.ambience!==false;
 $('#ambience').onchange=async e=>{try{if(e.target.checked)await ambience.start();else ambience.stop();$('#intro-sound').checked=e.target.checked;modalState();save();}catch{e.target.checked=false;$('#settings-status').textContent=x.soundError;}};
 $('#lighting').value=['story','dawn','day','dusk','night'].includes(saved.lighting)?saved.lighting:'story';$('#lighting').onchange=e=>{world?.setLighting(e.target.value);save();};$('#pause-scene').onchange=e=>{world?.setPause(e.target.checked);modalState();};$('#reload').onclick=()=>location.reload();$('#dismiss-error').onclick=()=>{$('#scene-error').hidden=true;setMode('read');};

@@ -165,10 +165,11 @@ export async function createSurroundings({quality = 'high'} = {}) {
         vec3 p=position;
         float phase=instanceMatrix[3].x*.17+instanceMatrix[3].z*.063;
         float w=uv.x;
-        p.z += w*(.12*sin(w*7.0+uv.y*2.5-uTime*1.55+phase)
-          +.085*sin(w*13.0+uv.y*4.0-uTime*2.1+phase));
+        float gust=.91+.34*sin(uTime*.82+.76*sin(uTime*.5)+phase*.09);
+        p.z += w*gust*(.26*sin(w*7.0+uv.y*2.5-uTime*2.55+phase)
+          +.142*sin(w*13.0+uv.y*4.0-uTime*3.24+phase));
         p.x -= w*w*(.065+.045*sin(uTime*.8+phase));
-        p.y += w*w*.055*sin(uTime*1.1+phase);
+        p.y += w*w*.146*gust*sin(uTime*1.81+phase);
         vShade=.78+.19*sin(w*7.0+uv.y*2.5-uTime*1.55+phase)+.06*cos(uv.y*19.0+w*4.0);
         vec4 mv=modelViewMatrix*instanceMatrix*vec4(p,1.0);
         vDistance=length(mv.xyz);gl_Position=projectionMatrix*mv;
@@ -250,12 +251,14 @@ export async function createSurroundings({quality = 'high'} = {}) {
         float field=cloud(p)*.56+cloud(p*2.1)*.27+cloud(p*4.8+uTime*.017)*.12+cloud(p*12.)*.05;
         float vapour=smoothstep(.36,.72,field)*smoothstep(.028,.17,h);
         vec3 shade=mix(uLow*1.5,uHigh*.55,smoothstep(.48,.77,field));
-        sky=mix(sky,shade,vapour*.74);
+        float silver=exp(-abs(field-.52)*16.)*smoothstep(.04,.28,h);
+        sky=mix(sky,shade,vapour*.81);
+        sky+=vec3(.48,.19,.044)*silver*pow(max(dot(d,uSunDirection),0.),3.)*(1.-uNight);
         sky+=uLow*.32*exp(-21.*abs(h-.08))*(1.-uNight);
         float sunDot=max(dot(d,uSunDirection),0.0);
-        sky += vec3(.68,.32,.09)*pow(sunDot,15.0)*(1.0-smoothstep(.06,.48,h))*(1.0-uNight);
+        sky += vec3(1.12,.56,.19)*pow(sunDot,12.0)*(1.0-smoothstep(.06,.48,h))*(1.0-uNight);
         sky += mix(vec3(.90,.40,.11),vec3(.12,.17,.28),uNight)*pow(sunDot,320.0)*.86;
-        float disc=smoothstep(cos(.016),cos(.0145),sunDot);
+        float disc=smoothstep(cos(.024),cos(.021),sunDot);
         sky=mix(sky,mix(vec3(2.2,1.10,.40),vec3(.70,.79,1.0),uNight),disc*.94);
         float belt=exp(-pow((d.y-.023)/.048,2.0));sky=mix(sky,uLow,belt*.20);
         float veil=sin(d.y*88.0+d.x*4.0+sin(d.z*7.0))*.5+.5;
@@ -277,7 +280,7 @@ export async function createSurroundings({quality = 'high'} = {}) {
 
   // Soft dust is made of tiny GPU points: sparse, slow, and absent immediately
   // around the figures. Point sizes fade with distance and have no hard edges.
-  const dustCount=high?380:180;
+  const dustCount=high?720:320;
   const dustGeo=ownGeometry(new T.BufferGeometry());
   const dustPosition=new Float32Array(dustCount*3),dustData=new Float32Array(dustCount*3);
   for(let i=0;i<dustCount;i++) {
@@ -298,7 +301,7 @@ export async function createSurroundings({quality = 'high'} = {}) {
         vec4 mv=modelViewMatrix*vec4(p,1.0);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp(aDust.y*340.0/max(-mv.z,1.0),1.2,9.0);
-        vAlpha=aDust.z*.46*(.65+.35*sin(uTime*.22+aDust.x))
+        vAlpha=aDust.z*.71*(.65+.35*sin(uTime*.22+aDust.x))
           *smoothstep(6.0,17.0,-mv.z)*(1.0-smoothstep(100.0,180.0,-mv.z));
       }`,
     fragmentShader:`uniform float uVision;varying float vAlpha;
