@@ -225,16 +225,26 @@ export async function createSurroundings({quality = 'high'} = {}) {
       `Low horizon layer ${i+1}`,horizonGroup);
   }
 
+  const vista=new T.TextureLoader().load(new URL('./art/kurukshetra.webp',import.meta.url).href);
+  vista.colorSpace=T.SRGBColorSpace;vista.wrapS=T.MirroredRepeatWrapping;
   const skyMat=ownMaterial(new T.ShaderMaterial({side:T.BackSide,depthWrite:false,
-    uniforms:{uVision:vision,uNight:night,uLow:skyLow,uMid:skyMid,uHigh:skyHigh,uSunDirection:sunDirection},
+    uniforms:{uVision:vision,uNight:night,uLow:skyLow,uMid:skyMid,uHigh:skyHigh,uSunDirection:sunDirection,uVista:{value:vista},uAge:clock},
     vertexShader:`varying vec3 vDirection;void main(){vDirection=position;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`
-      uniform float uVision,uNight;uniform vec3 uLow,uMid,uHigh,uSunDirection;varying vec3 vDirection;
+      uniform sampler2D uVista;uniform float uAge,uVision,uNight;uniform vec3 uLow,uMid,uHigh,uSunDirection;varying vec3 vDirection;
       float skyHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       void main(){
         vec3 d=normalize(vDirection);float h=max(d.y,0.0);
         vec3 sky=mix(uLow,uMid,smoothstep(0.0,.34,h));sky=mix(sky,uHigh,smoothstep(.20,.95,h));
+        // Distant painted ridges meet the live formations just above the dust.
+        float az=atan(d.x,d.z)*.31830989;
+        float height=.475+1.43*h;
+        float drift=.014*sin(uAge*.085)*smoothstep(.17,.36,h);
+        vec3 hills=texture2D(uVista,vec2(az*2.+.41+drift,height)).rgb;
+        float mist=smoothstep(.0,.043,d.y)*(1.-smoothstep(.21,.37,h));
+        vec3 pigment=mix(hills*(.42+.62*uLow),uMid*dot(hills,vec3(.3,.6,.1)),uNight);
+        sky=mix(sky,pigment,mist*(.72-.3*uNight));
         float sunDot=max(dot(d,uSunDirection),0.0);
         sky += vec3(.37,.16,.045)*pow(sunDot,18.0)*(1.0-smoothstep(.06,.48,h))*(1.0-uNight);
         sky += mix(vec3(.90,.40,.11),vec3(.12,.17,.28),uNight)*pow(sunDot,470.0)*.27;
@@ -348,7 +358,7 @@ export async function createSurroundings({quality = 'high'} = {}) {
   }
   function dispose() {
     if(disposed)return;disposed=true;
-    infantry.dispose?.();animals.dispose?.();nature.dispose?.();mass.dispose?.();
+    vista.dispose();infantry.dispose?.();animals.dispose?.();nature.dispose?.();mass.dispose?.();
     for(const g of geometries)g.dispose();for(const m of materials)m.dispose();
     root.removeFromParent();root.clear();
   }

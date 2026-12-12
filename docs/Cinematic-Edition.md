@@ -1,0 +1,10 @@
+# The animated painting
+
+The default player renders in Canvas 2D. It does not load Three.js or require a network inference service. The existing spatial world remains available from Sound & movement, or with ?view=3d. When the browser lacks WebGL 2, the painting still starts. The stage is a directed view of a painting with a finite field of view; it is not a 360° reconstruction.
+
+- Drag to reframe, pinch or scroll to approach, or tap Krishna, Arjun or the horses. Use Look around for preset views. Tap again or return to the chariot to reset. The corner icon hides controls; tap the image or press Escape to bring them back.
+- CC switches phrase captions in Listen. Their timing is estimated from the passage and pauses in the recording. The full text is available in Read. The recording and the adaptation have not been rewritten.
+- The three scene assets are the Geeta project's own previously generated artwork from its earlier painted edition, reused with the project owner's direction. The onboard composition is the approved reference. chariot.webp, kurukshetra.webp and cosmic.webp are the original WebP files under new descriptive names, with no baked-in overlays. No separate third-party art grant is asserted. These images and audio-derived timing data are outside the MIT grant; see LICENSING.md.
+- paint-motion.js specifies joint and material influences in the source artwork's coordinate system and reconstructs a single continuously deformed surface. painting.js handles framing, time of day, movement and the chapter XI reveal. The full spatial renderer uses direction.js and lotus.js. Browser speech synthesis, third-party model requests and API keys are not involved in playback.
+- Only when replacing the existing narration, regenerate the compact envelopes with python3 scripts/voice-pulses.py (ffmpeg and NumPy). Playback uses the checked-in tracks. They contain six amplitude samples per second, not speech.
+- Preserve the names and paths under web/ when deploying. In particular, do not flatten the language directories. The public domain is served by the existing Vercel project using vercel.json.

@@ -1,3 +1,5 @@
+import {closeViews,compose,stagecraft} from './experience/direction.js';
+import {createLotus} from './experience/lotus.js';
 import * as T from './vendor/three.module.min.js';
 import {createAssembly} from './assembly.js';
 import {createSurroundings} from './surroundings.js';
@@ -31,7 +33,8 @@ let lightingMode='story',dayValue=0,lastSoundVision=-1,lastSoundDread=-1;const d
 const point=new T.Vector3(),aim=new T.Vector3(),displacement=new T.Vector3(),lookAtTeacher=new T.Vector3();
 const exploration=createExploration(),krishnaMaterials=new Set();
 let lastVision=-1,lastReveal=-1,lastDread=-1,lastGentle=-1;
-const shots={conversation:{camera:[10,5.6,3.5],aim:[0,3.3,0]},side:{camera:[12,5.3,-.5],aim:[0,3.2,.2]},wide:{camera:[0,33,82],aim:[0,2.8,3]}};
+let theatre,lotus,slowFrames=0;
+const shots={...closeViews,conversation:{camera:[10,5.6,3.5],aim:[0,3.3,0]},side:{camera:[12,5.3,-.5],aim:[0,3.2,.2]},wide:{camera:[0,33,82],aim:[0,2.8,3]}};
 function projectLayout(){
   if(!camera)return;
   effectiveAspect=configureStoryFrustum(camera,viewport.clientWidth,viewport.clientHeight,intro||openingIndex!==null?{}:layout);
@@ -43,7 +46,7 @@ function resize(){
 function placeCamera(state,dt){
   const stopped=paused||modal||intro||openingIndex!==null&&!openingPlaying||endingFrame&&!endingFrame.done&&!endingFrame.playing;
   if(!intro&&openingIndex===null&&(!endingFrame||endingFrame.field)&&exploration.update(point,aim,dt,gentleCamera)){
-    cameraRig.capture(point,aim);sound.setListener?.(camera.position,camera.quaternion);return;
+    assembly.setDeckView(point.length()<7);cameraRig.capture(point,aim);sound.setListener?.(camera.position,camera.quaternion);return;
   }
   // A camera has one continuous velocity, independently of the visual reveal.
   // Following the already-eased director state made each Next restart a second
@@ -61,10 +64,14 @@ function placeCamera(state,dt){
       targetPoint.copy(targetAim).add(new T.Vector3(1.8,.35,reach).applyQuaternion(actorRotation));
     }
   }
-  if(travel&&openingIndex!==1&&openingIndex!==2){targetPoint.add(travel.state.worldDisplacement);targetAim.add(travel.state.worldDisplacement);}
-  if(!intro&&openingIndex===null&&!endingFrame&&!shot&&!gentleCamera){
-    const amount=1-state.vision*.55;targetPoint.x+=Math.sin(time*.09)*.9*amount;targetPoint.z+=Math.sin(time*.065)*1.1*amount;
+  const inStory=!intro&&openingIndex===null&&!endingFrame;
+  if(inStory&&(!destination.vision&&!destination.reveal||shot)){
+    compose(director.entry,shot,effectiveAspect,time,targetPoint,targetAim);
   }
+  if(openingIndex===3){targetPoint.set(9.8,4.6,14);targetAim.set(0,2.9,6);}
+  if(openingIndex===4){targetPoint.set(5.4,4.6,-3.9);targetAim.set(0,3.4,.72);}
+  theatre.frame(camera,targetPoint,targetAim,dt,inStory&&!stopped&&!gentleCamera);
+  if(travel&&openingIndex!==1&&openingIndex!==2){targetPoint.add(travel.state.worldDisplacement);targetAim.add(travel.state.worldDisplacement);}
   if(endingFrame&&(!endingFrame.field||!shot)){
     const hand=assembly.arjun.root.getObjectByName('Bow wrist');
     if(hand)hand.getWorldPosition(endingHand);else endingHand.set(0,3.2,-.4);
@@ -72,6 +79,7 @@ function placeCamera(state,dt){
   }
   // Reduced motion holds the actual camera pose. It never teleports on Next.
   const frame=cameraRig.follow(targetPoint,targetAim,dt,{hold:stopped||gentleCamera});
+  assembly.setDeckView(camera.position.distanceTo(travel.state.worldDisplacement)<7.9||openingIndex===1||openingIndex===2);
   point.copy(frame.position);aim.copy(frame.aim);
   sound.setListener?.(camera.position,camera.quaternion);
 }
@@ -84,6 +92,7 @@ function chooseCamera(name){if(!shots[name])return;exploration.reset();shot=name
 function panCamera(direction){beginExplore();const step=Math.max(.8,exploration.radius*.07);if(direction==='left')exploration.pan(-step,0);if(direction==='right')exploration.pan(step,0);if(direction==='forward')exploration.pan(0,step);if(direction==='back')exploration.pan(0,-step);wake();}
 function applyState(s,dt){
   const framing=intro||openingIndex!==null;const v=framing?0:s.vision,d=framing?0:s.dread,r=framing?0:s.reveal,g=framing?0:s.gentle;
+  lotus.update(s,time,r,d,g);
   if(Math.abs(v-lastVision)>1e-5){surroundings.setVision(v);lastVision=v;}
   if(Math.abs(r-lastReveal)>1e-5){vision.setReveal(r);lastReveal=r;}
   if(Math.abs(d-lastDread)>1e-5){vision.setDread(d);lastDread=d;}
@@ -120,6 +129,7 @@ function updateActors(dt,state){
   if(arjunNeck){const wonder=intro||openingIndex!==null?0:state.reveal*(1-state.gentle);arjunNeck.rotation.x=.16-.39*wonder+.22*state.gentle*state.reveal;arjunNeck.rotation.y=-.07*(1-wonder);}
   prayer.update(teaching,time);
   if(arjunNeck&&!intro&&openingIndex===null&&state.reveal>.001){const wonder=state.reveal*(1-state.gentle);arjunNeck.rotation.x=.135-.39*wonder+.22*state.gentle*state.reveal;}
+  if(moving)theatre.perform(entry,time,dt,!intro&&openingIndex===null&&!endingFrame&&state.reveal<.02);
   assembly.krishna.root.getWorldPosition(lookAtTeacher);prayer.faceToward(lookAtTeacher,teaching);
   assembly.chariot.supports.arjun.visible=teaching<=.00001;
   const travelState=travel.update(time,dt,moving&&(openingIndex===null||openingIndex>=3));sound.setTravel?.(moving&&travelState.moving&&(openingIndex===null||openingIndex>=3)?Math.min(1,travelState.speed/1.05):0);
@@ -135,6 +145,14 @@ function tick(now){
   for(const key of ['left','top','bottom']){const target=intro||openingIndex!==null||endingFrame&&!endingFrame.field?0:targetLayout[key];const gap=target-layout[key];if(Math.abs(gap)>.1){layout[key]+=gap*(gentleCamera?1:1-Math.exp(-dt*4));layoutMoving=true;}else layout[key]=target;}
   if(layoutMoving&&!gentleCamera)projectLayout();
   applyState(state,dt);placeCamera(state,dt);
+  if(!stopped){
+    slowFrames=Math.max(0,slowFrames+(dt>.043?1:-.5));
+    if(slowFrames>36){
+      const ratio=renderer.getPixelRatio();
+      if(ratio>.76){renderer.setPixelRatio(Math.max(.75,ratio*.84));resize();}
+      slowFrames=0;
+    }
+  }
   if(now-shadowTime>200){renderer.shadowMap.needsUpdate=true;shadowTime=now;}
   if(openingIndex===0&&faceoff){
     const w=viewport.clientWidth,h=viewport.clientHeight,{cameras,panes,aims}=faceoff.update(w,h,openingProgress,gentleCamera);
@@ -149,7 +167,7 @@ function tick(now){
 function wake(){if(ready&&!raf&&!disposed&&!document.hidden&&!contextLost){last=0;raf=requestAnimationFrame(tick);}}
 const unbind=bindExploration(canvas,{begin:beginExplore,model:exploration,wake,enabled:()=>ready&&!intro&&!modal&&openingIndex===null&&(!endingFrame||endingFrame.field),onReset:focusPassage,onAdvance,onTogglePlayback});
 function skipArrival(){if(!travel)return;travel.setTravel(false);sound.setTravel?.(0);lastTravel=false;onTravel(travel.state);wake();}
-function enter({arrival=false,opening=null}={}){intro=false;openingIndex=opening;openingProgress=0;openingPlaying=true;focusPassage();if(travel){travel.setTravel(arrival&&!gentleCamera);lastTravel=null;}resize();wake();}
+function enter({arrival=false,opening=null}={}){cameraRig?.reinitialize();intro=false;openingIndex=opening;openingProgress=0;openingPlaying=true;focusPassage();if(travel){travel.setTravel(arrival&&!gentleCamera);lastTravel=null;}resize();wake();}
 async function initialize(){
   renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,coarse?1:1.35));renderer.outputColorSpace=T.SRGBColorSpace;
@@ -174,6 +192,8 @@ async function initialize(){
   assembly.krishna.root.traverse(o=>{if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])krishnaMaterials.add(m);});
   krishnaMaterials.forEach(m=>{m.alphaHash=true;m.needsUpdate=true;});
   assembly.setMoment(bowIsLowered(director.entry));for(let i=0;i<100;i++)assembly.update(i/25,.04,true);
+  theatre=stagecraft(canvas,assembly,chooseCamera,()=>ready&&!intro&&!modal&&openingIndex===null&&!endingFrame&&!gentleCamera&&director.state.reveal<.02);
+  lotus=createLotus();scene.add(lotus.mesh);
   arjunNeck=assembly.arjun.root.getObjectByName('Head');
   prayer=createPrayerPose(assembly.arjun,{THREE:T,floorY:.12});
   travel=createRathMotion(assembly,{renderer,distance:9,duration:10.5,autoplay:false});travel.setTravel(director.index===0?{progress:0,playing:false}:false);
@@ -199,8 +219,9 @@ document.addEventListener('visibilitychange',visibility);
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();contextLost=true;cancelAnimationFrame(raf);raf=0;sound.mute(true);onError('The scene was interrupted. You can keep reading or reload.');});
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
 initialize().catch(e=>{console.error(e);onError('The scene could not load. You can keep reading or reload.');});
-addEventListener('pagehide',e=>{if(!e.persisted){disposed=true;cancelAnimationFrame(raf);observer.disconnect();unbind();document.removeEventListener('visibilitychange',visibility);prayer?.dispose();travel?.dispose();surroundings?.dispose();renderer?.dispose();envTarget?.dispose();}});
-return {wake,resize,setPause,setMotion,focusPassage,chooseCamera,panCamera,enter,skipArrival,
+addEventListener('pagehide',e=>{if(!e.persisted){disposed=true;cancelAnimationFrame(raf);observer.disconnect();unbind();theatre?.dispose();lotus?.dispose();document.removeEventListener('visibilitychange',visibility);prayer?.dispose();travel?.dispose();surroundings?.dispose();renderer?.dispose();envTarget?.dispose();}});
+return {lean:(x,y)=>theatre?.lean(x,y),setPerformance:track=>theatre?.setPerformance(track),cue:(...args)=>theatre?.cue(...args),
+ wake,resize,setPause,setMotion,focusPassage,chooseCamera,panCamera,enter,skipArrival,
  setEnding(frame){
    if(!ready)return;
    if(frame&&!endingFrame){endingStartPoint.copy(camera.position);endingStartAim.set(0,0,-1).applyQuaternion(camera.quaternion).multiplyScalar(Math.max(4,camera.position.distanceTo(aim))).add(camera.position);focusPassage();}
@@ -208,7 +229,7 @@ return {wake,resize,setPause,setMotion,focusPassage,chooseCamera,panCamera,enter
    endingFrame=frame;wake();
  },
  setReadingLayout(next){let changed=false;for(const key of ['left','top','bottom']){const n=Math.max(0,Number(next[key])||0);if(Math.abs(targetLayout[key]-n)>.1){targetLayout[key]=n;changed=true;}}if(changed)wake();},
- setOpening(index){openingIndex=Number.isInteger(index)&&index>=0&&index<openingShots.length?index:null;openingProgress=0;openingPlaying=true;focusPassage();projectLayout();},
+ setOpening(index){if(index===null&&openingIndex!==null&&(openingIndex<4||gentleCamera))cameraRig?.reinitialize();openingIndex=Number.isInteger(index)&&index>=0&&index<openingShots.length?index:null;openingProgress=0;openingPlaying=true;focusPassage();projectLayout();},
  setOpeningProgress(value){openingProgress=T.MathUtils.clamp(value,0,1);},
  setOpeningPlaying(value){if(openingPlaying!==value){openingPlaying=value;wake();}},
  setLighting(mode){if(['story','dawn','day','dusk','night'].includes(mode)){lightingMode=mode;wake();}},
