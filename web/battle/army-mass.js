@@ -56,7 +56,7 @@ float ellipse(vec2 p,vec2 c,vec2 r) { return (length((p-c)/r)-1.0)*min(r.x,r.y);
 vec3 atmosphere(vec3 color) {
   // Independent long-distance aerial perspective. The host's short local fog
   // cannot turn the surrounding army into an empty field at 248 metres.
-  float haze = smoothstep(250.0,1800.0,vDistance)*0.34;
+  float haze = (1.0-exp(-max(vDistance-30.,0.)*.0068))*.91;
   color = mix(color,color*vec3(.23,.32,.49),uNight*.86);
   color = mix(color,uHaze,haze);
   return mix(color,vec3(0.0030,0.0034,0.0044),uVision);
@@ -262,7 +262,7 @@ export function createArmyMass({quality='high',groundHeight=()=>0}={}) {
     angularSectors:sectors,radialBands,
     coverageMethod:'All represented strip counts are accumulated by world-center angular sector and radial band; individual near soldiers use their true jittered centers.',
     vision:'1 = near-black figures and zero dust; 0 = exact original uniforms.',
-    haze:{start:250,end:1800,maximumBlend:.34,usesHostFog:false},
+    haze:{start:30,end:1800,maximumBlend:.91,usesHostFog:false},
     capacities:meshes.map(m=>({name:m.name,instances:m.geometry.instanceCount,triangles:m.geometry.instanceCount*2}))};
   root.userData.armyMass=metadata;
   let elapsed=0,disposed=false;

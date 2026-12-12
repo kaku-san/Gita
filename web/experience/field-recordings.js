@@ -99,6 +99,9 @@ export function createFieldRecordings(ctx,{bedBus,actionBus,travelBus,accentBus,
     disposed=true;abort.abort();
     for(const v of voices){v.source.onended=null;try{v.source.stop();}catch{}v.source.disconnect();v.gain.disconnect();v.pan?.disconnect();v.source.buffer=null;}
     voices.clear();beds.length=events.length=0;
+    // Lifetime follows the audio context. A new session must be able to
+    // retry a missing bank instead of retaining compressed audio indefinitely.
+    recordingBytes.clear();
   }
   return {load,tick,stopEvents,dispose};
 }

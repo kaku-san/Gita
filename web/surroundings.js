@@ -54,7 +54,7 @@ export async function createSurroundings({quality = 'high'} = {}) {
 
   // A large, continuous earth disc. Its inner rings are dense enough that the
   // softness of the soil reads as actual contour rather than a flat stage.
-  const earthMat = standard('#a78a63');
+  const earthMat = standard('#a27046');
   const earthCompile = earthMat.onBeforeCompile;
   earthMat.onBeforeCompile = shader => {
     earthCompile(shader);
@@ -73,14 +73,20 @@ export async function createSurroundings({quality = 'high'} = {}) {
       #include <color_fragment>
       vec2 soilP=vEarthPosition.xz;
       float beds=earthNoise(soilP*.11)*.58+earthNoise(soilP*.37)*.27+earthNoise(soilP*1.4)*.15;
-      diffuseColor.rgb *= .84 + beds*.28;
+      // Wind-scoured strata follow the earth, so they pass under the wheels.
+      float fine=earthNoise(soilP*vec2(3.0,8.0)+beds*6.);
+      float crust=earthNoise(soilP*vec2(.65,2.4)+fine*.15);
+      float detail=1.0-smoothstep(16.,62.,length(vViewPosition));
+      float ripples=sin(soilP.y*26.+4.*crust+3.*fine);
+      diffuseColor.rgb *= .40 + beds*.88 + crust*.29 + ((fine-.5)*.58+.054*ripples)*detail;
+      diffuseColor.rgb *= mix(vec3(.89,.79,.70),vec3(1.15,1.07,.95),beds);
       float oldTrail = exp(-pow((soilP.x + .22*sin(soilP.y*.047))/5.4,2.0));
       float routeEnd = 1.0-smoothstep(110.0,180.0,abs(soilP.y));
       float parallelRuts = exp(-pow((abs(soilP.x+.045*sin(soilP.y*.24))-2.03)/.105,2.0));
       float softenedRut = exp(-pow((abs(soilP.x+.045*sin(soilP.y*.24))-2.03)/.28,2.0));
       float brokenTrack = .66 + .34*earthNoise(vec2(soilP.y*.8,2.1));
       diffuseColor.rgb *= 1.0 + .075*oldTrail*routeEnd;
-      diffuseColor.rgb *= 1.0 - routeEnd*brokenTrack*(parallelRuts*.15+softenedRut*.045);
+      diffuseColor.rgb *= 1.0 - routeEnd*brokenTrack*(parallelRuts*.24+softenedRut*.105);
       float bank = exp(-pow((soilP.x+83.0)/14.0,2.0))
         *smoothstep(5.0,22.0,soilP.y)*(1.0-smoothstep(152.0,172.0,soilP.y));
       float damp = bank*(.38+.20*earthNoise(soilP*.25));
@@ -159,10 +165,11 @@ export async function createSurroundings({quality = 'high'} = {}) {
         vec3 p=position;
         float phase=instanceMatrix[3].x*.17+instanceMatrix[3].z*.063;
         float w=uv.x;
-        p.z += w*(.12*sin(w*7.0+uv.y*2.5-uTime*1.55+phase)
-          +.085*sin(w*13.0+uv.y*4.0-uTime*2.1+phase));
+        float gust=.91+.34*sin(uTime*.82+.76*sin(uTime*.5)+phase*.09);
+        p.z += w*gust*(.26*sin(w*7.0+uv.y*2.5-uTime*2.55+phase)
+          +.142*sin(w*13.0+uv.y*4.0-uTime*3.24+phase));
         p.x -= w*w*(.065+.045*sin(uTime*.8+phase));
-        p.y += w*w*.055*sin(uTime*1.1+phase);
+        p.y += w*w*.146*gust*sin(uTime*1.81+phase);
         vShade=.78+.19*sin(w*7.0+uv.y*2.5-uTime*1.55+phase)+.06*cos(uv.y*19.0+w*4.0);
         vec4 mv=modelViewMatrix*instanceMatrix*vec4(p,1.0);
         vDistance=length(mv.xyz);gl_Position=projectionMatrix*mv;
@@ -219,26 +226,39 @@ export async function createSurroundings({quality = 'high'} = {}) {
   // silhouette is a sum of long, smooth waves with no nearby mountain peaks.
   const horizonGroup=new T.Group();horizonGroup.name='Far alluvial horizon · beyond the armies';root.add(horizonGroup);
   for(const [i,radius,height,color] of [
-    [0,1800,20,'#8e7766'],[1,2020,29,'#a18771'],[2,2170,36,'#b49276']
+    [0,1800,103,'#644753'],[1,2020,172,'#92655c'],[2,2170,238,'#b49276']
   ]) {
     addMesh(makeHorizon(radius,height,high?256:144,i),standard(color),
       `Low horizon layer ${i+1}`,horizonGroup);
   }
 
   const skyMat=ownMaterial(new T.ShaderMaterial({side:T.BackSide,depthWrite:false,
-    uniforms:{uVision:vision,uNight:night,uLow:skyLow,uMid:skyMid,uHigh:skyHigh,uSunDirection:sunDirection},
+    uniforms:{uTime:clock,uVision:vision,uNight:night,uLow:skyLow,uMid:skyMid,uHigh:skyHigh,uSunDirection:sunDirection},
     vertexShader:`varying vec3 vDirection;void main(){vDirection=position;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`
-      uniform float uVision,uNight;uniform vec3 uLow,uMid,uHigh,uSunDirection;varying vec3 vDirection;
+      uniform float uTime,uVision,uNight;uniform vec3 uLow,uMid,uHigh,uSunDirection;varying vec3 vDirection;
       float skyHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      float cloud(vec2 p){
+        vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        return mix(mix(skyHash(i),skyHash(i+vec2(1.,0.)),f.x),
+          mix(skyHash(i+vec2(0.,1.)),skyHash(i+vec2(1.,1.)),f.x),f.y);
+      }
       void main(){
         vec3 d=normalize(vDirection);float h=max(d.y,0.0);
-        vec3 sky=mix(uLow,uMid,smoothstep(0.0,.34,h));sky=mix(sky,uHigh,smoothstep(.20,.95,h));
+        vec3 sky=mix(uLow,uMid,smoothstep(.025,.41,h));sky=mix(sky,uHigh,smoothstep(.20,.78,h));
+        vec2 p=d.xz/(.09+h)*2.75+vec2(.021,.006)*uTime;
+        float field=cloud(p)*.56+cloud(p*2.1)*.27+cloud(p*4.8+uTime*.017)*.12+cloud(p*12.)*.05;
+        float vapour=smoothstep(.36,.72,field)*smoothstep(.028,.17,h);
+        vec3 shade=mix(uLow*1.5,uHigh*.55,smoothstep(.48,.77,field));
+        float silver=exp(-abs(field-.52)*16.)*smoothstep(.04,.28,h);
+        sky=mix(sky,shade,vapour*.81);
+        sky+=vec3(.48,.19,.044)*silver*pow(max(dot(d,uSunDirection),0.),3.)*(1.-uNight);
+        sky+=uLow*.32*exp(-21.*abs(h-.08))*(1.-uNight);
         float sunDot=max(dot(d,uSunDirection),0.0);
-        sky += vec3(.37,.16,.045)*pow(sunDot,18.0)*(1.0-smoothstep(.06,.48,h))*(1.0-uNight);
-        sky += mix(vec3(.90,.40,.11),vec3(.12,.17,.28),uNight)*pow(sunDot,470.0)*.27;
-        float disc=smoothstep(cos(.0100),cos(.0085),sunDot);
+        sky += vec3(1.12,.56,.19)*pow(sunDot,12.0)*(1.0-smoothstep(.06,.48,h))*(1.0-uNight);
+        sky += mix(vec3(.90,.40,.11),vec3(.12,.17,.28),uNight)*pow(sunDot,320.0)*.86;
+        float disc=smoothstep(cos(.024),cos(.021),sunDot);
         sky=mix(sky,mix(vec3(2.2,1.10,.40),vec3(.70,.79,1.0),uNight),disc*.94);
         float belt=exp(-pow((d.y-.023)/.048,2.0));sky=mix(sky,uLow,belt*.20);
         float veil=sin(d.y*88.0+d.x*4.0+sin(d.z*7.0))*.5+.5;
@@ -260,14 +280,14 @@ export async function createSurroundings({quality = 'high'} = {}) {
 
   // Soft dust is made of tiny GPU points: sparse, slow, and absent immediately
   // around the figures. Point sizes fade with distance and have no hard edges.
-  const dustCount=high?55:28;
+  const dustCount=high?720:320;
   const dustGeo=ownGeometry(new T.BufferGeometry());
   const dustPosition=new Float32Array(dustCount*3),dustData=new Float32Array(dustCount*3);
   for(let i=0;i<dustCount;i++) {
-    let x=(rng()-.5)*155,z=-50+rng()*210;
+    let x=(rng()-.5)*58,z=-25+rng()*65;
     if(Math.abs(x)<11 && z>-18 && z<27)x+=(x<0?-1:1)*15;
     dustPosition.set([x,.45+Math.pow(rng(),1.7)*4.4,z],i*3);
-    dustData.set([rng()*6.28,.06+rng()*.20,.30+rng()*.58],i*3);
+    dustData.set([rng()*6.28,.04+rng()*.13,.30+rng()*.58],i*3);
   }
   dustGeo.setAttribute('position',new T.BufferAttribute(dustPosition,3));
   dustGeo.setAttribute('aDust',new T.BufferAttribute(dustData,3));
@@ -281,13 +301,13 @@ export async function createSurroundings({quality = 'high'} = {}) {
         vec4 mv=modelViewMatrix*vec4(p,1.0);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=clamp(aDust.y*340.0/max(-mv.z,1.0),1.2,9.0);
-        vAlpha=aDust.z*.18*(.65+.35*sin(uTime*.22+aDust.x))
+        vAlpha=aDust.z*.71*(.65+.35*sin(uTime*.22+aDust.x))
           *smoothstep(6.0,17.0,-mv.z)*(1.0-smoothstep(100.0,180.0,-mv.z));
       }`,
     fragmentShader:`uniform float uVision;varying float vAlpha;
       void main(){float r=length(gl_PointCoord-.5)*2.0;
         float a=exp(-r*r*4.5)*(1.0-smoothstep(.70,1.0,r))*vAlpha*(1.0-uVision);
-        gl_FragColor=vec4(.72,.49,.27,a);
+        gl_FragColor=vec4(1.2,.74,.31,a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -453,7 +473,7 @@ function makeHorizon(radius,height,segments,layer) {
   const p=[],idx=[];
   for(let i=0;i<=segments;i++) {
     const a=i/segments*Math.PI*2;
-    const wave=.60+.17*Math.sin(a*4+layer*1.1)+.115*Math.sin(a*9+.3+layer)+.045*Math.cos(a*17);
+    const wave=.60+.17*Math.sin(a*4+layer*1.1)+.115*Math.sin(a*9+.3+layer)+.045*Math.cos(a*17)+.037*Math.sin(a*32+layer)+.028*Math.sin(a*49-layer);
     const r=radius+Math.sin(a*5+layer)*12;
     for(const [rr,y] of [[r-7,-1.5],[r,height*wave],[r+58,-1.0]])p.push(Math.cos(a)*rr,y,Math.sin(a)*rr);
   }

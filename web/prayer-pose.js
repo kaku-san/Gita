@@ -349,7 +349,9 @@ export function createPrayerPose(arjun, {
     }
   }
 
-  function update(weight, time = 0) {
+  let lastSpace = 0, lastRise = 0;
+  const handAngle = new T.Euler();
+  function update(weight, time = 0, hands = null) {
     if (disposed) return;
     weight = clamp(Number(weight) || 0, 0, 1);
     // Original character.update supplies these animated baseline quaternions.
@@ -358,6 +360,14 @@ export function createPrayerPose(arjun, {
     base.position.copy(saved.basePosition); base.position.y -= drop * weight;
     base.quaternion.copy(captured.base).slerp(qTilt, weight);
     neck.quaternion.copy(captured.neck).slerp(qHead, weight);
+    // Kneeling and joining the palms are independent. Solve both arms all
+    // the way from anjali to relaxed hands without changing the seated legs.
+    const space = hands?.space ?? 0, rise = hands?.rise ?? 0;
+    const span = .0467 + space * .327;
+    rightGoal.set(-span, 1.65 + rise - space * .26, .53 - space * .098);
+    leftGoal.set(span, rightGoal.y, rightGoal.z);
+    rightPalmQ.setFromEuler(handAngle.set(space*1.4, Math.PI/2+space*.64, 0, 'XYZ'));
+    leftPalmQ.setFromEuler(handAngle.set(space*1.4, -Math.PI/2-space*.64, 0, 'XYZ'));
     poseArm(rightPose, rightGoal, shoulder, elbow, wrist, rightPalmQ, null, weight, captured);
     poseArm(leftPose, leftGoal, leftShoulder, leftElbow, leftWrist, leftPalmQ, leftHandRestQ, weight, null);
     const active = weight > .00001;
@@ -366,7 +376,9 @@ export function createPrayerPose(arjun, {
     rightHand.visible = leftHand.visible = active;
     if (manageBowVisibility) arjun.bow.visible = active ? false : saved.bow;
     if (manageSeatVisibility) arjun.seat.visible = active ? false : saved.seat;
-    if (lastWeight !== weight) { updateLower(weight); updateArmour(); }
+    if (lastWeight !== weight) updateLower(weight);
+    if (lastWeight !== weight || (weight > 0 && (space !== lastSpace || rise !== lastRise))) updateArmour();
+    lastSpace = space; lastRise = rise;
     root.updateWorldMatrix(true, true); skeleton.update();
     lastWeight = weight; lastTime = time;
   }

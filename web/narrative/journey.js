@@ -50,9 +50,14 @@ export function createJourney({initial=0}={}){
     index=Math.max(0,Math.min(entries.length-1,Math.floor(value)));
     from=structuredClone(state);target=cueFor(index);progress=immediate?1:0;state=interpolate(from,target,progress);return state;
   }
-  function update(dt,{paused=false,reduced=false}={}){
+  function update(dt,{paused=false,reduced=false,voicedSeconds=0}={}){
     if(reduced)progress=1;
-    else if(!paused)progress=clamp01(progress+Math.max(0,Math.min(Number.isFinite(dt)?dt:0,.1))/Math.max(entries[index].chapter===11?8:6.5,target.duration||0));
+    else if(!paused){
+      const vision=entries[index].chapter===11;
+      let seconds=Math.max(vision?8:6.5,target.duration||0);
+      if(vision&&voicedSeconds>0)seconds=Math.min(seconds,Math.max(3.25,voicedSeconds*.91));
+      progress=clamp01(progress+Math.max(0,Math.min(Number.isFinite(dt)?dt:0,.1))/seconds);
+    }
     state=interpolate(from,target,progress);return state;
   }
   return {go,update,get state(){return state;},get target(){return target;},get index(){return index;},get entry(){return entries[index];},get moving(){return progress<1;},get progress(){return progress;}};
