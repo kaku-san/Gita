@@ -19,10 +19,10 @@ export function createHoofprints(assembly){
       void main(){
         vec4 mv=modelViewMatrix*vec4(position,1.);
         float age=seed.x;
-        mv.xy += vec2(seed.y*age,.35*age+.15*seed.z);
+        mv.xy += vec2(seed.y*age,.53*age+.16*seed.z);
         gl_Position=projectionMatrix*mv;
-        gl_PointSize=clamp((.09+.51*age)*650./max(1.,-mv.z),1.,120.);
-        density=.27*(1.-smoothstep(.07,1.25,age));
+        gl_PointSize=clamp((.136+.64*age)*650./max(1.,-mv.z),1.,120.);
+        density=.39*(1.-smoothstep(.07,1.25,age));
       }`,
     fragmentShader:`
       varying float density;

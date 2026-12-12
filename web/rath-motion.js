@@ -120,7 +120,7 @@ function solveLeg(leg, target, hoofPitch) {
  */
 export function createRathMotion(assembly, options = {}) {
   const distance = options.distance ?? 9, duration = options.duration ?? 10.5;
-  const cycle = options.cycle ?? 1.0, lift = options.hoofLift ?? .145;
+  const cycle = options.cycle ?? 1.0, lift = options.hoofLift ?? .215;
   if (!(distance > 0 && duration >= 5 && cycle > .5)) throw new Error('Rath travel needs positive distance, duration ≥ 5 s, and cycle > .5 s.');
   const moveDuration = duration - .40, inTime = Math.min(1.4, moveDuration * .22), outTime = Math.min(1.7, moveDuration * .24);
   const cruiseSpeed = distance / (moveDuration - (inTime + outTime) / 2);
@@ -180,10 +180,25 @@ export function createRathMotion(assembly, options = {}) {
       pitch: -.17 * Math.sin(TAU * u) * stepAmount, planted: false};
   }
 
-  function refreshHarness() {
-    root.updateWorldMatrix(true, true);
-    assembly.anchors.reinHand.getWorldPosition(hand); team.setDriverAnchor(hand);
+  // A turn of the driver's body changes the span. Carry the guide between
+  // the hindquarters and hand instead of folding a loop in each strap.
+  function updateReins() {
+    assembly.anchors.reinHand.getWorldPosition(hand);
+    team.root.updateWorldMatrix(true, true);
     inverseTeam.copy(team.root.matrixWorld).invert();
+    for (const {anchor, path, horse, side, refresh} of team.reins) {
+      const points = path.points, end = points.at(-1);
+      anchor.getWorldPosition(points[0]).applyMatrix4(inverseTeam);
+      end.copy(hand).applyMatrix4(inverseTeam);
+      end.x += (horse - 1.5) * .024 + side * .018;
+      const guide = points.at(-2);
+      guide.lerpVectors(points.at(-3), end, .47);
+      guide.y -= .095;
+      refresh();
+    }
+  }
+  function refreshHarness() {
+    updateReins();
     for (let i = 0; i < team.traces.length; i++) {
       const trace = team.traces[i], horse = team.horses[Math.floor(i / 2)], side = i % 2 ? 'Right' : 'Left';
       horse.anchors['trace' + side].getWorldPosition(trace.path.points[0]).applyMatrix4(inverseTeam);
@@ -198,7 +213,7 @@ export function createRathMotion(assembly, options = {}) {
     state.maxReachError = 0; state.feet.length = 0;
     const activity = smooth(age / .55) * smooth((duration - age) / .70);
     for (let h = 0; h < rigs.length; h++) {
-      const rig = rigs[h], bob = activity * (-.085 + .010 * Math.sin((age / cycle + TEAM_PHASE[h]) * TAU * 2));
+      const rig = rigs[h], bob = activity * (-.102 + .022 * Math.sin((age / cycle + TEAM_PHASE[h]) * TAU * 2));
       rig.horse.root.position.copy(rig.oldRootPosition); rig.horse.root.position.y += bob;
       for (let i = 0; i < 4; i++) {
         const leg = rig.legs[i], foot = footAt(age, i, h), target = leg.rest.ankle.clone();
@@ -242,7 +257,7 @@ export function createRathMotion(assembly, options = {}) {
   }
   root.updateWorldMatrix(true, true); root.getWorldPosition(lastWorld); apply(); state.deltaWorld.set(0, 0, 0);
   return {
-    setTravel, get progress() { return state.progress; }, get state() { return state; }, get playing() { return playing; },
+    setTravel, updateReins, get progress() { return state.progress; }, get state() { return state; }, get playing() { return playing; },
     update(time, dt, animated = true) {
       if (disposed) return state;
       if (animated && playing) { age = Math.min(duration, age + Math.max(0, Math.min(dt, .1))); if (age >= duration) playing = false; }
@@ -260,6 +275,7 @@ export function createRathMotion(assembly, options = {}) {
         light.position.copy(p); light.target.position.copy(q);
       }
       refreshHarness();
+      team.setDriverAnchor(hand);
     }
   };
 }

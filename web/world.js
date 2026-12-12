@@ -29,11 +29,13 @@ let renderer,scene,camera,assembly,vision,cosmos,surroundings,lights,envTarget,p
 let raf=0,last=0,time=0,actorAccumulator=0,shadowTime=-100,disposed=false,contextLost=false;
 let effectiveAspect=1,shot=null,teaching=0,teacherTurn=0,poseIndex=-1,lastTravel=null;
 let endingFrame=null,performanceLayer,hoofprints,sightline,mantle;
-let approach=0,atmosphere,cosmicMotion;
-const radiance=createRadiance(),rider=createRider(),reinPosition=new T.Vector3();
+const approachDuration=18.7;
+const previewProgress=seconds=>Math.min(1,(2.1+seconds*1.77)/approachDuration);
+let watching=false,ridePaused=false,arrivalTime=0,approach=0,atmosphere,cosmicMotion;
+const radiance=createRadiance(),rider=createRider();
 let resetView=false;
 function frozen(){
-  if(intro)return gentleCamera;
+  if(intro)return watching?ridePaused:gentleCamera;
   return paused||modal||openingIndex!==null&&!openingPlaying||endingFrame&&!endingFrame.done&&!endingFrame.playing;
 }
 const endingStartPoint=new T.Vector3(),endingStartAim=new T.Vector3(),endingHand=new T.Vector3();
@@ -47,7 +49,10 @@ let lastVision=-1,lastReveal=-1,lastDread=-1,lastGentle=-1;
 const shots={aboard:{},horses:{},conversation:{camera:[10,5.6,3.5],aim:[0,3.3,0]},side:{camera:[10.5,4.35,-2.2],aim:[0,3,2.6]},wide:{camera:[21,15,26],aim:[0,2.8,4]}};
 function projectLayout(){
   if(!camera)return;
-  effectiveAspect=configureStoryFrustum(camera,viewport.clientWidth,viewport.clientHeight,intro||openingIndex!==null?{}:layout);
+  const w=viewport.clientWidth,h=viewport.clientHeight;
+  const inset=h*(h>w?.375:.25);
+  const title=watching?{top:inset*.43,bottom:inset*.57}:{bottom:inset};
+  effectiveAspect=configureStoryFrustum(camera,w,h,intro?title:openingIndex!==null?{}:layout);
 }
 function resize(){
   if(!renderer)return;const width=viewport.clientWidth,height=viewport.clientHeight;if(!width||!height)return;
@@ -75,7 +80,7 @@ function placeCamera(state,dt){
     }
   }
   rider.frame(targetPoint,targetAim,{entry:director.entry,opening:openingIndex,progress:openingProgress,
-    intro,aspect:effectiveAspect,time,dt,travel:travel.state,shot,fixed:gentleCamera,
+    intro,arrival:arrivalTime,aspect:effectiveAspect,time,dt,travel:travel.state,shot,fixed:gentleCamera&&!watching,
     timing:performanceLayer.timing,vision:!shot&&destination.vision>0});
   if(travel&&openingIndex!==1&&openingIndex!==2){targetPoint.add(travel.state.worldDisplacement);targetAim.add(travel.state.worldDisplacement);}
   if(endingFrame&&(!endingFrame.field||!shot)){
@@ -89,7 +94,7 @@ function placeCamera(state,dt){
   // works even in fixed-camera mode without starting continuous motion.
   if(resetView){cameraRig.reinitialize();resetView=false;}
   const turnRate=shot ? 1.28 : openingIndex!==null ? .85 : destination.vision ? .55 : .82;
-  const frame=cameraRig.follow(targetPoint,targetAim,dt,{hold:stopped||gentleCamera,turnRate});
+  const frame=intro?cameraRig.capture(targetPoint,targetAim):cameraRig.follow(targetPoint,targetAim,dt,{hold:stopped||gentleCamera,turnRate});
   point.copy(frame.position);aim.copy(frame.aim);
   sound.setListener?.(camera.position,camera.quaternion);
 }
@@ -142,16 +147,18 @@ function applyState(s,dt){
 }
 function updateActors(dt,state){
   const moving=!frozen();
-  const entry=!intro&&openingIndex===null?director.entry:{chapter:1,scene:0,speaker:'Sanjaya'},poseKey=openingIndex===null?director.index:'opening'+openingIndex;
+  if(intro&&moving)arrivalTime+=dt;
+  const still=gentleCamera&&!watching;
+  const entry=!intro&&openingIndex===null?director.entry:{chapter:1,scene:0,speaker:'Sanjaya'},poseKey=intro?'gate':openingIndex===null?director.index:'opening'+openingIndex;
   if(!moving&&poseIndex===poseKey){sound.setTravel?.(0);return;}
   const finalReply=entry.id==='18.4.4';
   const target=!intro&&openingIndex===null?(finalReply&&!endingFrame?1:prayerFor(entry)):0;
   const acting=moving&&!gentleCamera&&!intro&&openingIndex===null&&!endingFrame;
   const hands=acting?performanceLayer.prepare(entry,state,dt):
     endingFrame&&!gentleCamera?performanceLayer.exitHands(endingFrame.elapsed):null;
-  const turn=openingIndex===null&&!intro&&travel.state.progress>.946?1:0;
+  const turn=intro?Number(arrivalTime>7.05):Number(openingIndex===null&&travel.state.progress>.946);
   const k=moving?1-Math.exp(-dt*1.35):poseIndex!==poseKey?1:0;
-  teaching=finalReply&&endingFrame?1-T.MathUtils.smoothstep(endingFrame.elapsed,0,3.5):T.MathUtils.lerp(teaching,target,k);teacherTurn=!moving||gentleCamera?turn:T.MathUtils.clamp(teacherTurn+(turn?1:-1)*dt/1.94,0,1);
+  teaching=finalReply&&endingFrame?1-T.MathUtils.smoothstep(endingFrame.elapsed,0,3.5):T.MathUtils.lerp(teaching,target,k);teacherTurn=!moving||still?turn:T.MathUtils.clamp(teacherTurn+(turn?1:-1)*dt/1.94,0,1);
   if(Math.abs(teaching-target)<.0001)teaching=target;if(Math.abs(teacherTurn-turn)<.0001)teacherTurn=turn;
   assembly.arjun.setBowDown(finalReply&&!endingFrame?true:bowIsLowered(entry));assembly.krishna.setGesture(entry.speaker==='Krishna'||entry.chapter===11);
   if(!moving&&poseIndex!==poseKey){
@@ -174,34 +181,36 @@ function updateActors(dt,state){
   if(arjunNeck&&!intro&&openingIndex===null&&state.reveal>.001){const wonder=state.reveal*(1-state.gentle);arjunNeck.rotation.x=.135-.39*wonder+.22*state.gentle*state.reveal;}
   assembly.krishna.root.getWorldPosition(lookAtTeacher);prayer.faceToward(lookAtTeacher,teaching);
   assembly.chariot.supports.arjun.visible=teaching<=.00001;
-  const walking=moving&&!intro&&(openingIndex===null||openingIndex>=3);
+  const walking=moving&&(intro||openingIndex===null||openingIndex>=1);
   if(acting)performanceLayer.update(entry,state,time,dt,teaching,teacherTurn,travel.state);
-  else performanceLayer.interlude(gentleCamera?0:time,travel.state,openingIndex,openingProgress,endingFrame,gentleCamera);
-  if(moving&&!gentleCamera)performanceLayer.horses(time,travel.state);
+  else performanceLayer.interlude(still?0:time,travel.state,openingIndex,openingProgress,endingFrame,still,intro?arrivalTime:0);
+  if(moving&&!still)performanceLayer.horses(time,travel.state);
   // The spoken opening owns the approach. Keep the last few strides for
   // Arjun's request, even in languages with longer opening credits.
   const advancing=walking&&!travel.state.arrived;
   const travelState=travel.state;
-  if(advancing){
+  if(intro&&moving&&previewProgress(arrivalTime)!==travelState.progress){
+    travel.setTravel(previewProgress(arrivalTime));
+  }else if(advancing){
     const story=performanceLayer.timing;
-    const destination=openingIndex===3?.24*openingProgress:
-      openingIndex===4?.24+.51*openingProgress:
+    const destination=openingIndex===1?.18*openingProgress:
+      openingIndex===2?.18+.155*openingProgress:
+      openingIndex===3?.335+.175*openingProgress:
+      openingIndex===4?.51+.24*openingProgress:
       entry.id==='1.1.2'?.75+.25*Math.min(1,story.progress/.83):1;
     // Limited catch-up after Skip: never teleport the whole team or the eye.
     approach=Math.min(Math.max(destination,approach),approach+dt*(.068+Math.min(.11,Math.max(0,destination-approach)*.6)));
     approach=Math.max(travelState.progress,approach);
     travel.setTravel(approach);
   }
-  if(advancing)exploration.ride(travelState.deltaWorld.z);
-  if(!advancing){
-    assembly.team.setDriverAnchor(assembly.anchors.reinHand.getWorldPosition(reinPosition));
-  }
+  if(!intro&&advancing)exploration.ride(travelState.deltaWorld.z);
+  if(!advancing)travel.updateReins();
   // The authored chariot also has a stand-alone idle wheel animation.
   // Keep the actual arrival angle when the rig hands off to that pose.
   if(travelState.arrived)for(const wheel of assembly.chariot.wheels)wheel.rotation.x=travelState.distance/assembly.chariot.wheelRadius;
-  hoofprints.update(time,travelState,walking&&!gentleCamera);
-  sound.setTravel?.(walking&&travelState.moving?Math.min(1,travelState.speed/1.05):0);
-  if(lastTravel!==travelState.moving){lastTravel=travelState.moving;onTravel(travelState);}
+  hoofprints.update(time,travelState,walking&&!still);
+  sound.setTravel?.(!intro&&walking&&travelState.moving?Math.min(1,travelState.speed/1.05):0);
+  if(!intro&&lastTravel!==travelState.moving){lastTravel=travelState.moving;onTravel(travelState);}
   actorAccumulator+=dt;
   if(actorAccumulator>=1/25-1e-6||!moving){
     surroundings.update(time,actorAccumulator,moving);actorAccumulator=0;
@@ -214,7 +223,7 @@ function updateActors(dt,state){
 function tick(now){
   raf=0;if(disposed||document.hidden||contextLost||!ready)return;
   const stopped=frozen();
-  if(intro&&!stopped&&last&&now-last<33){raf=requestAnimationFrame(tick);return;}
+  if(intro&&!watching&&!stopped&&last&&now-last<32){raf=requestAnimationFrame(tick);return;}
   const dt=last?Math.min((now-last)/1000,.1):1/60;last=now;
   if(!stopped)time+=dt;
   const state=director.update(dt,{paused:stopped||intro||openingIndex!==null,reduced:false,
@@ -276,11 +285,11 @@ async function initialize(){
   assembly.setMoment(bowIsLowered(director.entry));for(let i=0;i<100;i++)assembly.update(i/25,.04,true);
   arjunNeck=assembly.arjun.root.getObjectByName('Head');
   prayer=createPrayerPose(assembly.arjun,{THREE:T,floorY:.12});
-  travel=createRathMotion(assembly,{renderer,distance:15,duration:18.7,autoplay:false});
+  travel=createRathMotion(assembly,{distance:15,duration:approachDuration,autoplay:false});
   sightline=createSightline(assembly);
   hoofprints=createHoofprints(assembly);scene.add(hoofprints.root);
   travel.setTravel(director.index===0?{progress:0,playing:false}:false);
-  teaching=director.entry.id==='18.4.4'?1:prayerFor(director.entry);teacherTurn=director.entry.chapter>=1?1:0;
+  teaching=director.entry.id==='18.4.4'?1:prayerFor(director.entry);teacherTurn=intro?0:1;
   onProgress('Preparing the universal form…');await new Promise(requestAnimationFrame);
   vision=await createVishvarupa({quality});scene.add(vision.root);
   mantle=vision.root.getObjectByName('Universal faces and arms');
@@ -298,7 +307,7 @@ async function initialize(){
 }
 
 function setPause(v){paused=v;sound.mute(paused||modal||intro||document.hidden);wake();}
-function setMotion(v){gentleCamera=v;if(v){skipArrival();if(intro)resetView=true;}projectLayout();if(intro)cameraRig?.reinitialize();wake();}
+function setMotion(v){gentleCamera=v;if(v&&!watching){skipArrival();if(intro)resetView=true;}projectLayout();if(intro)cameraRig?.reinitialize();wake();}
 const observer=new ResizeObserver(resize);observer.observe(viewport);
 const visibility=()=>{sound.mute(document.hidden||paused||modal||intro);if(document.hidden){cancelAnimationFrame(raf);raf=0;}else wake();};
 document.addEventListener('visibilitychange',visibility);
@@ -308,6 +317,17 @@ initialize().catch(e=>{console.error(e);onError('The scene could not load. You c
 addEventListener('pagehide',e=>{if(!e.persisted){disposed=true;cancelAnimationFrame(raf);observer.disconnect();unbind();document.removeEventListener('visibilitychange',visibility);prayer?.dispose();hoofprints?.dispose();sightline?.dispose();atmosphere?.dispose();radiance.dispose();travel?.dispose();surroundings?.dispose();renderer?.dispose();envTarget?.dispose();}});
 return {wake,resize,setPause,setMotion,focusPassage,chooseCamera,panCamera,enter,skipArrival,
  tilt:rider.tilt,
+ lookFromGate(x,y){if(intro&&!ridePaused)rider.hover(x,y);},
+ ride(active,hold=false){
+   if(!intro||!ready)return;
+   watching=active;ridePaused=hold;
+   if(active){
+     arrivalTime=0;teacherTurn=0;teaching=0;poseIndex=-1;
+     rider.center();travel.setTravel(previewProgress(0));hoofprints.update(time,travel.state,false);
+   }else if(gentleCamera)skipArrival();
+   last=0;projectLayout();wake();
+ },
+ pauseRide(hold){ridePaused=hold;last=0;wake();},
  setVoice(...args){performanceLayer?.setVoice(...args);},
  get exploring(){return !!shot||exploration.active;},
  setEnding(frame){
@@ -323,6 +343,10 @@ return {wake,resize,setPause,setMotion,focusPassage,chooseCamera,panCamera,enter
  setOpeningProgress(value){openingProgress=T.MathUtils.clamp(value,0,1);},
  setOpeningPlaying(value){if(openingPlaying!==value){openingPlaying=value;wake();}},
  setLighting(mode){if(['story','dawn','day','dusk','night'].includes(mode)){lightingMode=mode;wake();}},
- setIntro(v){intro=v;if(v)cameraRig?.reinitialize();if(v&&travel){if(!gentleCamera&&director.index===0)travel.setTravel({progress:0,playing:false});else skipArrival();}resize();wake();},
+ setIntro(v){
+   if(v&&!intro){arrivalTime=0;teacherTurn=0;teaching=0;rider.center();cameraRig?.reinitialize();}
+   intro=v;if(v&&travel&&gentleCamera)skipArrival();
+   resize();wake();
+ },
  setModal(v){modal=v;sound.mute(v||paused||intro||document.hidden);wake();},get ready(){return ready;}};
 }

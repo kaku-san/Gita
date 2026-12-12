@@ -60,11 +60,29 @@ export const gestures={
   light:  [-.96,2.22,.38, .24,.41,.7,.03,.86],
   flame:  [-.48,2.04,.59, .21,.62,-.08,.84,.12],
   flower: [-.31,1.8,.59, .87,1.14,-.25,.59,.56],
-  question:[-.4,1.9,.71, 1.07,1.08,-.04,.21,.84]
+  question:[-.4,1.9,.71, 1.07,1.08,-.04,.21,.84],
+  soul:   [-.16,1.99,.45, .11,1.81,-.74,.12,.15],
+  act:    [-.77,1.72,.77, .97,.55,.09,.36,.54],
+  work:   [-.48,1.56,.74, 1.65,.61,-.61,.44,.28],
+  water:  [-.35,1.89,.64, 1.24,1.32,-.32,.26,.55],
+  waves:  [-.82,1.75,.52, 1.88,-.62,.64,.16,.9],
+  change: [-.57,1.91,.67, .51,-.85,.5,.45,.21],
+  paths:  [-.92,1.98,.57, .85,.12,.69,.27,.81],
+  welcome:[-.65,1.92,.8, 1.06,1.24,.14,.02,.82],
+  practice:[-.45,2.11,.41, .07,.89,-.48,.72,.18],
+  fearPalm:[-.36,1.67,.51, .67,1.16,-.53,.94,.02],
+  memory: [-.34,2.06,.36,-.13,1.47,-.82,.38,.29],
+  time:   [-.93,2.17,.46, .39,-.48,.88,.22,.92]
 };
-Object.assign(gestures,{soul:gestures.heart,act:gestures.open,work:gestures.offer,water:gestures.balance,
-  waves:gestures.balance,change:gestures.wheel,paths:gestures.wide,welcome:gestures.open,
-  practice:gestures.teach,fearPalm:gestures.close,memory:gestures.inward,time:gestures.lift});
+// When a line lasts for several breaths, move through a contrasting pose
+// on an interior stress. Short replies need space to land on a single pose.
+export const inflections={
+  paths:'heart',act:'close',work:'teach',offer:'inward',wide:'offer',look:'lift',
+  stop:'still',light:'inward',lift:'open',teach:'offer',welcome:'heart',
+  water:'release',change:'close',soul:'open',heart:'offer',ground:'lift',
+  memory:'heart',time:'stop',waves:'inward',wheel:'ground',flower:'open',
+  question:'inward',rise:'teach',fearPalm:'heart',flame:'still',practice:'open'
+};
 
 // Torso pitch, head pitch, gaze across the field, palm separation, elevation.
 export const responses={

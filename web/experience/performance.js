@@ -1,6 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import {TEAM_PHASE} from '../rath-motion.js';
-import {cueFor,gestures,responses} from './score.js';
+import {cueFor,gestures,responses,inflections} from './score.js';
 import {createHand} from './hand.js';
 import {createWind} from './wind.js';
 
@@ -38,6 +38,7 @@ export function createPerformance(assembly){
   const hip=new T.Vector3(0,1.16,0),palm=gestures.rest.slice(),pose=responses.listen.slice();
   const hands={space:0,rise:0};
   let voice=null,line='',clock=0,age=0,duration=0,peaks=[],track,point=0,weight=0;
+  let phraseTime=0,followPalm=0,listenIn=0;
   let nod=0,turn=0,lean=0,tilt=0,survey=0,emphasis=0,getReady=0;
   const timing={seconds:0,progress:0,duration:0};
   function setVoice(id,envelope,seconds,playing,rate,length,mediaTime){
@@ -51,6 +52,8 @@ export function createPerformance(assembly){
     const length=audio?.length||audio?.envelope?.length/6||clamp((entry.text?.length||60)/14,2.6,15);
     if(changed||track!==audio?.envelope||duration!==length){
       track=audio?.envelope;duration=length;peaks=phrasing(track,length);
+      const interior=peaks.filter(beat=>beat.at>length*.27&&beat.at<length*.61);
+      phraseTime=interior.sort((a,b)=>b.power-a.power)[0]?.at??length*.4;
     }
     const media=audio?.mediaTime?.();
     if(!audio)clock=age;
@@ -82,13 +85,16 @@ export function createPerformance(assembly){
       cue==='refuse'?.31*Math.sin(p*12)*pulse(p,.05,.84):0;
     const sink=arrival?smoothstep(p,.64,.95):0;
     const gather=reply?pulse(p,0,.96):0;
+    const plea=reply?pulse(p,.19,.6):0;
+    const acknowledge=!reply&&!kneel&&cue!=='still'?pulse(p,.48,.5):0;
     for(let i=0;i<pose.length;i++){
       let value=target[i];
-      if(i===0)value+=.074*sink+.044*gather;
+      if(i===0)value+=.074*sink+.075*gather+.053*acknowledge;
       if(i===1)value+=.16*sink;
       if(i===2&&arrival)value=glance;
-      if(i===3&&reply)value*=.63+.37*gather;
-      if(i===4&&reply)value+=.064*gather;
+      if(i===3&&reply)value*=.4+.6*gather;
+      if(i===3&&acknowledge)value*=1-.31*acknowledge;
+      if(i===4)value+=.106*plea+.064*acknowledge;
       pose[i]=damp(pose[i],value,dt,[1.95,3.75,3.4,2.35,2.85][i]);
     }
     hands.space=pose[3];hands.rise=pose[4];
@@ -102,7 +108,11 @@ export function createPerformance(assembly){
     const rise=smoothstep(clock,0,Math.min(.91,duration*.26));
     const finish=smoothstep(p,.82,1),release=smoothstep(clock,duration-.1,duration+1.7);
     const hold=rise*(1-.38*finish)*(1-release);
-    const sweep=resolve?smoothstep(p,.31,.73):0;
+    const middle=gestures[inflections[cue]];
+    const phrase=middle&&duration>5.4;
+    const width=Math.min(1.62,duration*.226);
+    const gather=phrase?pulse(clock,phraseTime-width,2*width):0;
+    const sweep=resolve?smoothstep(p,phrase?.43:.31,phrase?.81:.73):0;
     const speakingNow=speaking?hold:0;
     weight=damp(weight,speakingNow,dt,4.7);
     getReady=damp(getReady,speaking?1:0,dt,3.2);
@@ -110,28 +120,31 @@ export function createPerformance(assembly){
     const idle=asking?gestures.listen:gestures.rest;
     const arc=pulse(p,.17,.61),accent=emphasis*weight;
     for(let i=0;i<8;i++){
-      let to=lerp(idle[i],lerp(start[i],end[i],sweep),weight);
+      const line=lerp(start[i],end[i],sweep);
+      const lift=phrase?lerp(line,middle[i],gather):line;
+      let to=lerp(idle[i],lift,weight);
       // The arm lifts first, the wrist rolls after it, then fingers uncurl.
-      if(i===1)to+=accent*.083+.11*arc*weight+.012*inhale;
-      if(i===2)to+=accent*.072;
+      if(i===1)to+=accent*.111+.086*arc*weight+.012*inhale;
+      if(i===2)to+=accent*.098;
       if(cue==='wheel'||cue==='change'||cue==='waves'){
         if(i===0)to+=.17*Math.sin(p*6.28)*weight;
         if(i===1)to-=.155*Math.cos(p*6.28)*weight;
       }
       if(i===3)to-=accent*.27;
-      if(i===5)to+=accent*.127;
+      if(i===5)to+=accent*.18-gather*.31*weight;
       if(i===6)to+=.17*(nod-emphasis)*weight;
       palm[i]=damp(palm[i],to,dt,i<3?6.1:i<6?5.1:4.3);
     }
-    point=damp(point,['teach','flame','practice'].includes(cue)?weight*(1-sweep):0,dt,5);
+    point=damp(point,['teach','flame','practice'].includes(cue)?weight*(1-sweep)*(1-gather):0,dt,5);
     solve(palm,point);
     // Hip follows the shoulders and eyes, then the head counter-rotates to
     // hold the sightline. The rein hand and drape share this exact transform.
     const lead=pulse(rotation,0,1);
-    const field=cue==='look'?1-sweep:entry.id==='1.1.4'?.72*(1-smoothstep(p,.25,.7)):0;
+    const field=cue==='look'?1-sweep:entry.id==='1.1.4'?.72*(1-smoothstep(p,.25,.7)):
+      (cue==='paths'||cue==='wide'||cue==='light')?.38*pulse(p,0,.73):0;
     survey=damp(survey,field,dt,2.8);
-    lean=damp(lean,(asking?.081:.028)+.061*accent+.032*nod,dt,3.1);
-    turn=damp(turn,-.28*survey+.085*weight*(.45-sweep),dt,3.6);
+    lean=damp(lean,(asking?.1:.023)+.082*accent+.055*nod+.052*gather*weight,dt,3.1);
+    turn=damp(turn,-.28*survey+.17*weight*(.45-sweep)+.095*gather*weight,dt,3.6);
     tilt=damp(tilt,asking?-.094:.039*weight,dt,2.46);
     body.rotation.set(lean+.017*inhale+.053*lead,turn+.48*lead,tilt*.47+.064*lead,'YXZ');
     body.position.copy(hip).applyQuaternion(body.quaternion).negate().add(hip);
@@ -141,11 +154,16 @@ export function createPerformance(assembly){
     const tremor=cue==='shake'?(.29+.71*pulse(p,.08,.89)):0;
     const reaction=asking?emphasis:nod;
     const listen=1-vision;
-    chest.rotation.x+=pose[0]+.019*Math.sin(t*1.57)+reaction*.038*listen;
-    chest.rotation.y=pose[2]*.38+.041*reaction;
+    // Follow the moving wrist briefly, then lift the gaze back to Krishna.
+    // Keep the two people's responses separated by a fraction of a second.
+    const trackHand=listen*weight*pulse(p,.04,.79);
+    followPalm=damp(followPalm,(-palm[0]-.35)*trackHand,dt,3.15);
+    listenIn=damp(listenIn,trackHand*(1-gather*.4),dt,2.6);
+    chest.rotation.x+=pose[0]+.019*Math.sin(t*1.57)+reaction*.057*listen+.082*listenIn;
+    chest.rotation.y=pose[2]*.38+.041*reaction+.115*followPalm;
     chest.rotation.z+=.042*pose[2]-.032*reaction+.013*tremor*Math.sin(t*22);
-    listener.rotation.x+=pose[1]+listen*(reaction*.137-.038*teaching)-.05*vision;
-    listener.rotation.y+=pose[2]+.055*Math.sin(t*.76)+.12*tremor;
+    listener.rotation.x+=pose[1]+listen*(reaction*.176-.038*teaching+.14*listenIn)-.05*vision;
+    listener.rotation.y+=pose[2]+.25*followPalm+.055*Math.sin(t*.76)+.12*tremor;
     listener.rotation.z+=.085*pose[2]-.054*reaction;
     if(teaching<.01){
       arm.rotation.x+=tremor*.067*Math.sin(t*17)+.058*reaction;
@@ -161,26 +179,33 @@ export function createPerformance(assembly){
     closing.space=hands.space*s;closing.rise=hands.rise*s;
     return closing;
   }
-  function interlude(t,travel,stage,progress,ending,fixed){
+  function interlude(t,travel,stage,progress,ending,fixed,arrival=0){
     line='';
     const p=fixed?0:progress;
     const greet=pulse(p,.07,.85);
-    const hear=stage===2?greet:0,watch=stage===1?greet:0;
+    const invite=smoothstep(arrival,8.55,10.65)*(1-smoothstep(arrival,12.25,14.33));
+    const hear=stage===2?greet:invite,watch=stage===1?greet:pulse(arrival,3.12,4.6);
+    const glance=pulse(arrival,4.4,4.25);
+    const respond=pulse(arrival,10.6,3.6);
     const breath=fixed?0:Math.sin(t*1.47);
     const speed=travel.speed||0,bump=Math.sin(travel.elapsed*6.283)*speed;
     const bow=ending&&!fixed?pulse(ending.elapsed,.12,3.3):0;
     const accept=ending&&!fixed?pulse(ending.elapsed,1.58,2.27):0;
-    body.rotation.set(.015*breath+.064*hear+.094*accept+.015*bump,.17*hear,.026*bump);
+    body.rotation.set(.015*breath+.064*hear+.094*accept+.015*bump,.17*hear+.21*glance,.026*bump);
     body.position.copy(hip).applyQuaternion(body.quaternion).negate().add(hip);
     teacher.rotation.x=.025*breath+.088*hear+.14*accept;
-    teacher.rotation.y+=.39*hear-.032*bump;
-    chest.rotation.y=-.15*watch;
-    chest.rotation.x+=.025*watch-.011*breath+.14*bow+.023*bump;
+    teacher.rotation.y+=.22*hear+.53*glance-.045*bump;
+    chest.rotation.y=-.24*watch+.115*respond;
+    chest.rotation.x+=.095*respond+.025*watch-.011*breath+.14*bow+.023*bump;
     listener.rotation.y+=-.36*watch+.11*Math.sin(t*.48)*speed;
-    listener.rotation.x+=.19*bow-.135*watch+.019*breath-.021*bump;
-    for(let i=0;i<palm.length;i++)palm[i]=lerp(gestures.rest[i],gestures.open[i],hear*.71+accept*.41);
+    listener.rotation.x+=.27*respond+.19*bow-.135*watch+.019*breath-.021*bump;
+    const turnPalm=smoothstep(arrival,10.18,12.25);
+    for(let i=0;i<palm.length;i++){
+      const offer=arrival?lerp(gestures.lift[i],gestures.wide[i],turnPalm):gestures.open[i];
+      palm[i]=lerp(gestures.rest[i],offer,hear*.71+invite*.29+accept*.41);
+    }
     solve(palm,0);wind(t,speed,0);
-    point=weight=nod=turn=lean=tilt=survey=emphasis=getReady=0;
+    point=weight=nod=turn=lean=tilt=survey=emphasis=getReady=followPalm=listenIn=0;
     for(let i=0;i<pose.length;i++)pose[i]=0;
   }
   function horses(t,travel){

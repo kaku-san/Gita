@@ -338,6 +338,7 @@ function updateEntryState(){
  $('#enter').disabled=!languageChosen||languagePending||!ready||entryStarting;
  $('#enter').setAttribute('aria-busy',String(entryStarting));
  all('[data-start-language]').forEach(button=>button.disabled=languagePending||gatePending);
+ $('#watch-ride').disabled=languagePending||gatePending;
  $('#intro-retry').hidden=!entryError&&!noGraphics;$('#intro-retry').textContent=preparationCopy[locale].retry;
  if(languageChosen){$('#loading').hidden=ready||entryError;$('#loading').textContent=preparationCopy[locale].loading;}
 }
@@ -409,7 +410,7 @@ document.fonts.ready.then(reserve);document.fonts.addEventListener('loadingdone'
 localize();setMode(mode); // Every new page starts with an English language choice.
 const manifestReady=fetch('./narrative/audio.json?v=12').then(r=>{if(!r.ok)throw Error('Audio manifest');return r.json();}).then(data=>{manifest=data;setTrack();});
 void manifestReady.catch(()=>{$('#intro-status').textContent=u.error||u.reload;});
-function sceneError(){sceneFailed=true;worldReject?.(Error('Scene unavailable'));$('#credits-loading').hidden=true;$('#loading').textContent=u.sceneError;if(entered){$('#scene-error').hidden=false;$('#error-text').textContent=u.sceneError;}else $('#intro-status').textContent=u.sceneError;wakeClock();}
+function sceneError(){if(!$('#ride').hidden)endRide();$('#watch-ride').hidden=true;sceneFailed=true;worldReject?.(Error('Scene unavailable'));$('#credits-loading').hidden=true;$('#loading').textContent=u.sceneError;if(entered){$('#scene-error').hidden=false;$('#error-text').textContent=u.sceneError;}else $('#intro-status').textContent=u.sceneError;wakeClock();}
 function ensureWorld(){
  if(world?.ready)return Promise.resolve(world);if(worldPromise)return worldPromise;
  // Three.js r180 needs WebGL 2. If the browser has disabled it, keep the
@@ -419,11 +420,12 @@ function ensureWorld(){
    sceneFailed=noGraphics=true;
    document.body.classList.add('no-graphics');
    $('#intro-status').textContent=u.sceneError;
+   offerRecordedRide();
    return Promise.resolve(null);
  }
  worldPromise=new Promise((resolve,reject)=>{worldResolve=resolve;worldReject=reject;});
- import('./world.js').then(({createWorld})=>{world=createWorld({canvas:$('#stage'),viewport:$('#viewport'),director,sound:ambience,onProgress:()=>{$('#loading').textContent=u.prepare;},onError:sceneError,
-  onReady:()=>{worldResolve?.(world);$('#loading').hidden=true;$('#credits-loading').hidden=true;world.setMotion($('#motion').checked);world.setPause($('#pause-scene').checked);world.setIntro(!entered);world.setLighting($('#lighting').value);modalState();reserve();if(entered){world.enter({arrival:opening>=0,opening:opening>=0?opening:null});world.setOpeningPlaying(openingClock.playing);world.setOpeningProgress(openingClock.progress);if(ending.active)syncEndingFrame();}wakeClock();updateEntryState();},
+ import('./world.js?v=19').then(({createWorld})=>{world=createWorld({canvas:$('#stage'),viewport:$('#viewport'),director,sound:ambience,onProgress:()=>{$('#loading').textContent=u.prepare;},onError:sceneError,
+  onReady:()=>{worldResolve?.(world);$('#loading').hidden=true;$('#credits-loading').hidden=true;world.setMotion($('#motion').checked);world.setPause($('#pause-scene').checked);world.setIntro(!entered);offerRide();world.setLighting($('#lighting').value);modalState();reserve();if(entered){world.enter({arrival:opening>=0,opening:opening>=0?opening:null});world.setOpeningPlaying(openingClock.playing);world.setOpeningProgress(openingClock.progress);if(ending.active)syncEndingFrame();}wakeClock();updateEntryState();},
   onCameraChange:name=>{
     $('#camera-reset').hidden=name===null;
     all('[data-camera]').forEach(b=>b.setAttribute('aria-pressed',String(name===b.dataset.camera)));
@@ -431,9 +433,92 @@ function ensureWorld(){
 });}).catch(()=>sceneError());
  return worldPromise;
 }
+// The opening shot is live even while language and audio preloads finish.
+// #ride is a silent, full-canvas entry point. It leaves bookmarks, chosen
+// language and the user's preferred camera mode alone.
+const ride=$('#ride'),watchRide=$('#watch-ride'),playRide=$('#ride-play');
+const film=$('#ride-film');
+let holdRide=false;
+function recordedPlayback(hold){
+ if(hold){film.pause();showPlayState(true);return;}
+ film.play().catch(()=>{if(film.paused)showPlayState(true);});
+}
+// WebGL-disabled browsers can still see the actual ride. This is only
+// requested if no 3D context exists; it never covers a working canvas.
+function offerRecordedRide(){
+ film.hidden=false;film.loop=true;
+ new MutationObserver(()=>{
+   if($('#language-gate').hidden&&ride.hidden)film.pause();
+ }).observe($('#language-gate'),{attributes:true,attributeFilter:['hidden']});
+ film.addEventListener('playing',()=>showPlayState(false));
+ film.addEventListener('pause',()=>showPlayState(true));
+ film.addEventListener('error',()=>{
+   film.hidden=true;watchRide.hidden=true;
+   if(!ride.hidden)endRide();
+ });
+ film.src='./experience/ride.mp4';
+ $('#ride-caption').hidden=false;
+ offerRide();
+ if(ride.hidden&&!$('#motion').checked)recordedPlayback(false);
+}
+function showPlayState(hold){
+ holdRide=hold;
+ playRide.setAttribute('aria-label',hold?'Play the ride':'Pause the ride');
+ playRide.querySelector('path').setAttribute('d',hold?'M7 4L19 12L7 20Z':'M8 5v14m8-14v14');
+}
+function beginRide(auto=false){
+ if(entered||languageChosen||gatePending)return;
+ if(noGraphics ? film.hidden : (!world?.ready||sceneFailed))return;
+ const hold=auto&&$('#motion').checked;
+ $('#language-gate').hidden=true;ride.hidden=false;
+ if(noGraphics){
+   film.classList.add('show-ride');film.currentTime=0;
+   if(hold){film.preload='metadata';film.load();}
+   recordedPlayback(hold);
+ }else world.ride(true,hold);
+ showPlayState(hold);
+ if(!auto)playRide.focus({preventScroll:true});
+}
+function offerRide(){
+ watchRide.hidden=false;
+ if(location.hash==='#ride')beginRide(true);
+}
+function endRide(){
+ ride.hidden=true;$('#language-gate').hidden=false;
+ if(noGraphics){film.classList.remove('show-ride');if(!film.hidden)recordedPlayback($('#motion').checked);}
+ else{world?.ride(false);world?.lookFromGate(0,0);}
+ if(location.hash==='#ride')history.replaceState(null,'',location.pathname+location.search);
+ if(!watchRide.hidden)watchRide.focus({preventScroll:true});
+}
+function pauseRide(){
+ showPlayState(!holdRide);
+ if(noGraphics)recordedPlayback(holdRide);else world.pauseRide(holdRide);
+}
+watchRide.onclick=()=>beginRide();
+$('#ride-replay').onclick=()=>beginRide();
+playRide.onclick=pauseRide;
+$('#ride-done').onclick=endRide;
+addEventListener('keydown',e=>{
+ if(ride.hidden)return;
+ if(e.key==='Escape')endRide();
+ if(e.code==='Space'&&!e.target.closest('button')){e.preventDefault();pauseRide();}
+});
+addEventListener('hashchange',()=>{
+ if(location.hash==='#ride')beginRide(true);
+ else if(!ride.hidden)endRide();
+});
+addEventListener('pointermove',e=>{
+ if(!entered&&e.isPrimary&&!e.target.closest('button,select,a,input')){
+   world?.lookFromGate(2*e.clientX/innerWidth-1,2*e.clientY/innerHeight-1);
+ }
+},{passive:true});
+function settleGate(){if(!entered)world?.lookFromGate(0,0);}
+addEventListener('pointerup',settleGate);
+addEventListener('pointercancel',settleGate);
+document.documentElement.addEventListener('pointerleave',settleGate);
 // Starts immediately on page arrival, independently of any click or saved language.
 arrival=createArrival(()=>Promise.all([ensureWorld(),manifestReady,import('./narrative/sanskrit.js'),preloadFieldRecordings().catch(()=>{})]));
-arrival.shared.then(()=>{if(!gatePending){$('#arrival-message').textContent='Choose a language to continue';$('#arrival-progress').hidden=true;}updateEntryState();}).catch(()=>{
+arrival.shared.then(()=>{if(!gatePending){$('#arrival-message').textContent=noGraphics?u.sceneError:'';$('#arrival-progress').hidden=true;}updateEntryState();}).catch(()=>{
  $('#arrival-message').textContent='The journey could not finish loading.';$('#arrival-progress').hidden=true;$('#arrival-retry').hidden=false;
  entryError=true;$('#intro-status').textContent=preparationCopy[locale].failed;updateEntryState();
 });
